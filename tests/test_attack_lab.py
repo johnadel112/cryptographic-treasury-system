@@ -215,8 +215,13 @@ def test_hub_reruns_do_not_launch_and_show_real_comparison(manager, tmp_path, mo
     assert not (manager.root / "request.json").exists()
 
 
-def test_normal_treasury_unchanged_by_attacks(manager, env):
-    root, port, app = env
+def test_normal_treasury_unchanged_by_attacks(manager, tmp_path, service_factory):
+    from conftest import setup_test_root
+    # Keep the treasury and attack evidence as siblings, as in the real launcher.
+    # Hashing their shared pytest parent incorrectly counts new attack logs as
+    # changes to the normal treasury.
+    root = setup_test_root(tmp_path / "normal-treasury")
+    app, port = service_factory(root)
     from dashboard.service import MemberDashboard, OwnerConfig
     owner = MemberDashboard(OwnerConfig("M1", root, port))
     owner.execute("open-vault")
