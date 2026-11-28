@@ -1,0 +1,97 @@
+# Live Attack Laboratory and presenter guide
+
+From the repository root on Windows, run `start_demo.cmd` (PowerShell: `.\start_demo.cmd`). Open http://127.0.0.1:8500 and select **Live Attack Laboratory**. The existing startup launches the server, hub, five member processes and the laboratory supervisor. Python must be installed; first startup downloads the pinned dashboard dependencies.
+
+## Evaluation flow
+
+Use **Overview** or **Member Workspaces** to open M1â€“M5. **Guided Demonstration** provides the 15-minute sequence and actual operation identifiers. Member tabs publish an explicit public projection after their own authenticated overview requests: operation IDs, state, ballot counts, verified contributor names and aggregate totals. The hub does not log in, vote, contribute, retrieve a vault, read `application.json`, or read any private owner directory. Reports are labelled stale after 20 seconds and are presentation aids, not independently authenticated hub observations.
+
+1. M1 logs in interactively; M2 selects non-interactive Schnorr. Show their signed requests in Activity.
+2. M1 requests one vault opening. M1 and M3 contribute to that same ID: two remain insufficient. M5 contributes third; retrieve and download the file from a member workspace.
+3. Create one spending vote. Each of the five members submits its own encrypted ballot for that ID. Three members then contribute verified partial decryptions. Show only the aggregate.
+4. Run A1 and A5 in the laboratory, then the selected bonus A7 or A3. Explain the disabled control before running and compare actual logs afterward.
+
+## Supported scenarios
+
+| Scenario | Classification | Weak run | Secure comparison |
+|---|---|---|---|
+| A1 | Mandatory, milestone 1 | Unsigned handshake permits Mallory to read login traffic. Altering the signed spending request is rejected. | Member rejects Mallory's substituted handshake signature. |
+| A5 | Mandatory, milestone 2 | Proof checking is disabled. M3 changes its partial decryption; recovery fails. | M3's proof fails; M4 substitutes and the original file is recovered. |
+| A7 | Optional bonus, milestone 3 | Unsigned ballot modification produces aggregate 3. | Ballot signature rejects the change; legitimate resubmission produces aggregate 2. |
+| A3 | Optional bonus, milestone 1 | Guess a 4-bit challenge, up to 256 attempts; report actual attempts. | Eight guesses against fresh 128-bit challenges are rejected. |
+| Replay | Required channel check | Unavailable: the existing implementation has no weak replay runner. | Duplicating an encrypted frame fails the receive-counter check. |
+| Transport | Required capture comparison | Both logins and signed requests run with `no-encryption`. | Both run using AES-GCM transport. Matching captures verify wire visibility when available. |
+
+**A7 deliberately uses the same unsigned-handshake carrier in both modes to isolate ballot signatures.** Its secure panel refers to ballot integrity, not a fully authenticated channel. A1 separately demonstrates authenticated channel rejection. A3 is probabilistic: failed weak attempts or unexpected secure acceptance are failures to verify the expected demonstration, never fabricated successes. Eight secure trials are not a security proof. The A3 attacker has M3's signing identity but does not read M3's independent login secret.
+
+## Controls and observations
+
+- **Run weak**, **Run secure**, or **Run both and compare** submits a fixed approved request to the supervisor. Both creates two fresh runtimes; no identities or results are reused between modes.
+- **Stop demonstration** requests cancellation, including during setup or a member call. The controller terminates and waits for its owned processes. The second mode is cancelled if it has not started.
+- **Reset laboratory** is available after cleanup. It clears the current result view, preserving evidence on disk and all normal treasury data. A supervisor restart also starts a new view; prior run folders remain available locally.
+- A running job has a 240-second deadline per mode, a 20 MB process-output ceiling, and bounded log/timeline views. Another browser tab or Streamlit rerun cannot launch a duplicate job. A cross-process lease reserves the laboratory port pair during setup and execution.
+- **Not executed** means there is no observation. **Verified** means the real runner's checks and parsed result contract passed. A red verified weak panel indicates an observed vulnerability; green indicates the expected protection. **Failed**, **Timed out**, and **Cancelled** are explicitly unverified.
+- Select an execution and a role to follow the live terminal. The UI reads incrementally in 64 KB chunks and retains at most 160 lines per selected stream (18 cached streams). Long public hexadecimal transcripts are abbreviated; exact program logs remain in the export. The timeline lists actual process starts/exits, returned member actions, checked results and cleanup. It does not mark authentication complete merely because a process started.
+- **Prepare evidence export**, then **Download measured evidence**, downloads a ZIP containing only fixed evidence paths: measured results, metadata/source hashes, public events, role logs and an actual capture if produced. Private runtime files, CLI stdout/proof payloads and recovered files are excluded. A capture can be explicitly unverified even when the cryptographic test passes.
+
+## Isolation and original programs
+
+Normal treasury data remains under `runtime/lab/data`. Laboratory runs are under `runtime/lab/attack-lab/runs/<scenario>-<mode>-<random-id>/`, with their own `data` and `logs` folders. Each identity is initialized in its own owner CLI process. `treasury.demo.Demo` provides the existing orchestration and attack mathematics; `ObservedDemo` adds cancellable lifecycle tracking and public events. No secure protocol checks were weakened for the UI.
+
+The attack server listens only on **127.0.0.1:15050**, Mallory only on **127.0.0.1:16000**. Neither endpoint is editable in the hub. Occupied or overlapping ports produce an error; the controller does not terminate their occupants. The request interface allows only the predefined scenario/mode/action fields, with no command, target, executable or payload input. All subprocesses use argument lists, never shell interpolation. Closing the supervisor cleanly cancels active attacks before terminating its normal workspace processes.
+
+The original CLI defaults remain **5050/6000**, and combined scenario outputs remain compatible:
+
+```powershell
+.venv-dashboard\Scripts\python.exe -m treasury.demo A1
+.venv-dashboard\Scripts\python.exe -m treasury.demo A5
+.venv-dashboard\Scripts\python.exe -m treasury.demo A7
+.venv-dashboard\Scripts\python.exe -m treasury.demo A3
+.venv-dashboard\Scripts\python.exe -m treasury.demo replay
+.venv-dashboard\Scripts\python.exe -m treasury.demo plain
+.venv-dashboard\Scripts\python.exe -m treasury.demo secure
+```
+
+To run an individual comparison beside the normal treasury, first ensure the hub laboratory is idle:
+
+```powershell
+.venv-dashboard\Scripts\python.exe -m treasury.demo A5 --mode secure --server-port 15050 --mallory-port 16000
+```
+
+CLI port overrides change only local listening ports; Mallory has no configurable remote host. Default CLI commands require 5050/6000 free. Parameterized vault demonstrations remain available, e.g. `python -m treasury.demo vault --n 4 --t 2` and `--n 5 --t 4`.
+
+## Packet captures
+
+The supervisor detects installed `tshark`, its `dumpcap` capture component, and an accessible loopback interface. Capture uses a directly owned dumpcap process, so no capture grandchild is left behind when stopping. Enable **Capture loopback traffic with detected tshark** before running. Capture is capped at 245 seconds / 10 MB and is associated with that exact mode's result, role logs and source hashes. Capture parsing reuses `scripts/run_captures.inspect_capture` with the isolated display filter.
+
+Live capture filter: `tcp port 15050 or tcp port 16000`.
+
+Wireshark display filter: `tcp.port == 15050 || tcp.port == 16000`.
+
+If capture is unavailable or fails, the cryptographic run continues and the UI says why capture is unverified/unavailable. No synthetic packet data is created. Install Wireshark with Npcap loopback support on Windows; restart the supervisor to redetect it. For manual capture, select the loopback adapter, set the capture filter above, start capture **before** Run, stop after both modes finish, and save it separately with those runs' exports. Use Follow TCP Stream to inspect the handshake and subsequent frames.
+
+### Formal assignment evidence on 5050/6000
+
+The official handouts require those ports. Preserve that procedure independently of the isolated dashboard:
+
+1. Finish/stop laboratory work, then run `start_demo.cmd --stop` for the normal runtime. Existing keys, ledger, votes and vault remain on disk. Stop any separately launched CLI demo yourself; never kill an unknown port occupant.
+2. Run `.venv-dashboard\Scripts\python.exe scripts/run_captures.py --scenario secure --interface 10`, replacing `10` with your actual loopback adapter from `tshark -D`. This original capture tool creates fresh identities and keeps matching logs with the capture.
+3. Repeat for `plain`, `A1`, `replay`, and `A3` if selected. Use new output directories. The original display filter is `tcp.port == 5050 || tcp.port == 6000`. A4 is not implemented; do not claim its optional capture exists.
+4. Demonstrate A5 and A7 using their matching logs. Restart `start_demo.cmd` to resume the normal treasury.
+
+**Recorded Evidence** remains a separate historical page reading `captures/integrated`; it never populates the live result panels.
+
+## Verification and limitations
+
+Run the complete suite in the dashboard environment:
+
+```powershell
+.venv-dashboard\Scripts\python.exe -m pytest -v
+.venv-dashboard\Scripts\python.exe scripts/verify_lab_browser.py --attack-lab
+```
+
+The optional browser check needs Playwright and an installed Chromium/Edge browser (`pip install playwright` in this environment). It drives all five workspaces, the shared vault and vote, live attack controls, evidence download, cancellation/reset, and checks that laboratory execution leaves the normal data files byte-for-byte unchanged after member polling tabs close. Core subprocess tests now use temporary loopback ports, allowing the normal treasury to remain running.
+
+This remains a trusted single-laptop educational application, not a remotely hosted multiuser service. Owner separation is enforced by code paths and independently running programs; all processes run as the same OS user, not separate operating-system sandboxes. Keep the launcher terminal open and use Ctrl+C or `--stop` for cleanup; force-killing the supervisor or powering off bypasses graceful cleanup. Do not submit secrets as a spending reason or arbitrary source-code edits to the fixed scenario programs. Existing founder trust, threshold-collusion and missing ballot bit-validity-proof limitations still apply.
+
+Manual evaluation tasks remain: rehearse the timing, show a fresh setup and alternate threshold inputs, inspect formal Wireshark captures, record each attack within the assignment time limit, and ensure every student can explain all code and cryptography. The UI does not replace those requirements or manufacture a screen recording.

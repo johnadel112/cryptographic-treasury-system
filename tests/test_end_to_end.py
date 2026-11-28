@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import socket
 import pytest
 
 
@@ -13,6 +14,9 @@ import pytest
     ("A1",[]),("A5",[]),("A7",[]),("replay",[])])
 def test_actual_cli_workflows(tmp_path,scenario,args):
     root=tmp_path/"run"
+    with socket.socket() as a, socket.socket() as b:
+        a.bind(("127.0.0.1", 0)); b.bind(("127.0.0.1", 0))
+        args = [*args, "--server-port", str(a.getsockname()[1]), "--mallory-port", str(b.getsockname()[1])]
     result=subprocess.run([sys.executable,"-m","treasury.demo",scenario,"--run-dir",str(root),*args],
                           cwd=Path(__file__).resolve().parents[1],capture_output=True,text=True,timeout=240)
     assert result.returncode==0,result.stdout+result.stderr

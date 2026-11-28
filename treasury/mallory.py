@@ -123,21 +123,25 @@ def main() -> None:
     parser.add_argument("--weak", choices=["unsigned-handshake"],
                         help="labels the weak A1 run; peers must also enable this flag")
     parser.add_argument("--tamper-request", action="store_true", help="A1: change one signed spending request")
+    parser.add_argument("--port", type=int, default=MALLORY_PORT)
+    parser.add_argument("--server-port", type=int, default=SERVER_PORT)
     args = parser.parse_args()
+    if not all(1 <= port <= 65535 for port in (args.port, args.server_port)):
+        parser.error("ports must be in 1..65535")
     if args.weak and args.attack not in ("A1", "A7"):
         parser.error("--weak unsigned-handshake is for A1 only")
     log = get_logger("mallory")
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-            listener.bind((HOST, MALLORY_PORT))
+            listener.bind((HOST, args.port))
             listener.listen(1)
-            log.info("listening on %s:%d attack=%s mode=%s", HOST, MALLORY_PORT, args.attack, args.weak or "secure comparison")
+            log.info("listening on %s:%d attack=%s mode=%s", HOST, args.port, args.attack, args.weak or "secure comparison")
             member, address = listener.accept()
             member.settimeout(SOCKET_TIMEOUT_SECONDS)
             try:
-                with socket.create_connection((HOST, SERVER_PORT), timeout=SOCKET_TIMEOUT_SECONDS) as server:
-                    log.info("two local TCP connections: member=%s server=%s:%d", address, HOST, SERVER_PORT)
+                with socket.create_connection((HOST, args.server_port), timeout=SOCKET_TIMEOUT_SECONDS) as server:
+                    log.info("two local TCP connections: member=%s server=%s:%d", address, HOST, args.server_port)
                     proxy_connection(member, server, args.attack, log, tamper_request=args.tamper_request)
             finally:
                 member.close()

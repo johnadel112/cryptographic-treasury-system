@@ -1,6 +1,12 @@
 # Streamlit member dashboard
 
-Branch: feature/john-streamlit-dashboard. Based on the complete integration branch (PR #6), not the older main implementation. This extension is now explicitly requested; the prior report/design sheet's "Streamlit deferred" statements describe the completed core phase and remain historical. Core protocols and CLI roles are retained.
+## Live laboratory and presenter mode
+
+Run `start_demo.cmd` and open http://127.0.0.1:8500. The hub includes Overview, Member Workspaces, Guided Demonstration, Live Attack Laboratory, Recorded Evidence and Evaluation Controls. A1, A5, A7, A3, replay and transport demonstrations execute the existing real programs in fresh isolated runtimes on ports 15050/16000. Weak and secure comparisons have independent identities, measured results, live role logs, cancellation, evidence export and optional loopback captures.
+
+Guided Demonstration shows actual operation IDs and public progress published by independently authenticated member tabs. It never acts as a member or reads private owner files. The normal vault, voting state and five member workspaces remain separate. See [Live Attack Laboratory](LIVE_ATTACK_LAB.md) for controls, the 15-minute presenter flow, original CLI commands, isolation, known limitations and formal assignment captures on 5050/6000.
+
+Live laboratory branch: feature/john-live-attack-lab, based on the merged five-member dashboard. Based on the complete integration branch (PR #6), not the older main implementation. This extension is now explicitly requested; the prior report/design sheet's "Streamlit deferred" statements describe the completed core phase and remain historical. Core protocols and CLI roles are retained.
 
 ## Run
 

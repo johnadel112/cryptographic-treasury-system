@@ -20,7 +20,14 @@ MEMBERS = tuple(f"M{i}" for i in range(1, 6))
 def atomic_json(path, value):
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
-    os.replace(temporary, path)
+    for attempt in range(5):
+        try:
+            os.replace(temporary, path)
+            return
+        except PermissionError:
+            if attempt == 4:
+                raise
+            time.sleep(.01)  # Windows readers can briefly hold the previous snapshot open.
 
 
 class Lab:
@@ -35,6 +42,7 @@ class Lab:
         self.stopping = threading.Event()
         self.monitor = None
         self.lockfile = None
+        self.attack_lab = None
         ports = [server_port, hub_port, *range(member_base, member_base + 5)]
         if len(set(ports)) != 7 or any(not 1 <= p <= 65535 for p in ports):
             raise ValueError("Choose seven distinct ports in 1..65535")
@@ -100,6 +108,10 @@ class Lab:
             script = "hub.py" if role == "hub" else "app.py"
             args = ["-m", "streamlit", "run", str(BASE / "dashboard" / script),
                     "--server.address", "127.0.0.1", "--server.port", str(port), "--server.headless", "true"]
+            if role == "hub":
+                args += ["--theme.base", "dark", "--theme.backgroundColor", "#0b1220",
+                         "--theme.secondaryBackgroundColor", "#162338", "--theme.textColor", "#e2e8f0",
+                         "--theme.primaryColor", "#22d3ee"]
         with (self.logs / (role + "-process.log")).open("a", encoding="utf-8") as out:
             self.processes[role] = subprocess.Popen([sys.executable, *args], cwd=BASE,
                 env=self.environment(role if role in MEMBERS else None), stdin=subprocess.DEVNULL,
@@ -142,6 +154,9 @@ class Lab:
             self.acquire_lock()
             (self.control / "stop").unlink(missing_ok=True)
             self.setup()
+            from .attack_lab import AttackLab
+            self.attack_lab = AttackLab(self.root / "attack-lab", forbidden_ports=[
+                self.server_port, self.hub_port, *range(self.member_base, self.member_base + 5)])
             self.launch("server")
             # Wait for a real listener before member browsers can auto-authenticate.
             for _ in range(100):
@@ -190,6 +205,8 @@ class Lab:
                     except OSError:
                         pass  # next hub request can retry; no mutation is sent to treasury
             try:
+                if self.attack_lab:
+                    self.attack_lab.poll()
                 self.publish()
             except OSError:
                 pass  # a reader may briefly hold the previous snapshot open on Windows
@@ -198,6 +215,8 @@ class Lab:
         self.stopping.set()
         if self.monitor:
             self.monitor.join(timeout=3)
+        if self.attack_lab:
+            self.attack_lab.close()
         for process in reversed(list(self.processes.values())):
             if process.poll() is None:
                 process.terminate()

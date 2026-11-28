@@ -80,7 +80,23 @@ def test_seven_process_lab_and_hub_relaunch(tmp_path, monkeypatch):
             time.sleep(.1)
         assert lab.processes["M4"].pid != old.pid
         def member(name, *args):
-            result = subprocess.run([sys.executable, "-m", "treasury.member", "--name", name,
+            # Observe actual file opens inside each independent member process.
+            # Any access to another owner's directory fails the test immediately.
+            guarded_cli = """
+import os, runpy, sys
+from pathlib import Path
+root = Path(sys.argv[sys.argv.index('--data-dir') + 1]).resolve()
+owner = sys.argv[sys.argv.index('--name') + 1]
+forbidden = [root / name for name in ('M1', 'M2', 'M3', 'M4', 'M5', 'server', 'founder') if name != owner]
+def audit(event, args):
+    if event == 'open' and isinstance(args[0], (str, bytes, os.PathLike)):
+        path = Path(os.fsdecode(args[0])).resolve()
+        if any(path.is_relative_to(directory) for directory in forbidden):
+            raise AssertionError('Member accessed another owner directory')
+sys.addaudithook(audit)
+runpy.run_module('treasury.member', run_name='__main__')
+"""
+            result = subprocess.run([sys.executable, "-c", guarded_cli, "--name", name,
                 "--data-dir", str(lab.data), "--port", str(base), *args], cwd=BASE,
                 capture_output=True, text=True, timeout=30, check=True)
             return json.loads(result.stdout)["result"]
@@ -90,6 +106,8 @@ def test_seven_process_lab_and_hub_relaunch(tmp_path, monkeypatch):
         assert member("M5", "--command", "contribute", "--operation", opening)["state"] == "opened"
         snapshot = member("M2", "--command", "request", "--op", "overview")
         assert snapshot["operations"][0]["contributors"] == ["M1", "M3", "M5"]
+        for name in MEMBERS:
+            assert member(name, "--command", "request", "--op", "overview")["operations"][0]["state"] == "opened"
     finally:
         lab.stop()
     assert all(p.poll() is not None for p in lab.processes.values())

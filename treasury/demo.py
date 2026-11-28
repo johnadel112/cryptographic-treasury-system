@@ -14,7 +14,10 @@ import time
 
 
 class Demo:
-    def __init__(self, root: Path, n=5, t=3):
+    def __init__(self, root: Path, n=5, t=3, *, server_port=5050, mallory_port=6000):
+        if server_port == mallory_port or not all(1 <= p <= 65535 for p in (server_port, mallory_port)):
+            raise ValueError("two distinct valid ports required")
+        self.server_port, self.mallory_port = server_port, mallory_port
         self.root = root.resolve()
         self.root.mkdir(parents=True, exist_ok=False)
         self.data = self.root / "data"
@@ -46,6 +49,8 @@ class Demo:
         self.run("founder","--n",str(self.n),"--t",str(self.t),"--data-dir",str(self.data),"--vault-file",str(content))
 
     def launch(self,module,*args):
+        if module == "mallory":
+            args = (*args, "--port", str(self.mallory_port), "--server-port", str(self.server_port))
         output=(self.logs/f"{module}.process-output").open("a",encoding="utf-8")
         self.streams.append(output)
         path=self.logs/f"{module}.log"
@@ -75,11 +80,11 @@ class Demo:
 
     def server(self,*weaknesses):
         flags=[item for weakness in weaknesses for item in ("--weak",weakness)]
-        return self.launch("server","--data-dir",str(self.data),*flags)
+        return self.launch("server","--data-dir",str(self.data),"--port",str(self.server_port),*flags)
 
-    def member(self,name="M1",command="login",*args,weaknesses=(),success=True,port=5050):
+    def member(self,name="M1",command="login",*args,weaknesses=(),success=True,port=None):
         flags=[item for weakness in weaknesses for item in ("--weak",weakness)]
-        result=self.run("member","--name",name,"--data-dir",str(self.data),"--port",str(port),
+        result=self.run("member","--name",name,"--data-dir",str(self.data),"--port",str(self.server_port if port is None else port),
                         "--command",command,*args,*flags,success=success)
         if not result.stdout.strip():return {"ok":False}
         return json.loads(result.stdout.strip().splitlines()[-1])
@@ -108,26 +113,32 @@ class Demo:
         if result["total"]!=sum(votes) or result["approved"]!=(sum(votes)>=3):raise RuntimeError("incorrect tally")
         return {"scenario":"vote","total":result["total"],"approved":result["approved"]}
 
-    def a1(self):
-        self.server("unsigned-handshake")
-        self.member(weaknesses=["unsigned-handshake"])
-        self.launch("mallory","--attack","A1","--weak","unsigned-handshake","--tamper-request")
-        self.member(command="spend",weaknesses=["unsigned-handshake"],port=6000,success=False)
-        self.stop()
-        log=(self.logs/"mallory.log").read_text("utf-8")
-        if "login_interactive_finish" not in log or "changed signed request" not in log:
-            raise RuntimeError("A1 did not observe/tamper integrated authentication/request")
-        if "request signature or sequence verification FAILED" not in (self.logs/"server.log").read_text("utf-8"):
-            raise RuntimeError("signed request tampering not rejected")
-        self.server()
-        self.launch("mallory","--attack","A1")
-        self.member(port=6000,success=False)
-        if "hs-server signature verification FAILED" not in (self.logs/"M1.log").read_text("utf-8"):
-            raise RuntimeError("secure handshake failed for unexpected reason")
-        return {"scenario":"A1","login_exposed":True,"signed_request_tamper":"rejected","secure_handshake":"rejected"}
+    def a1(self, mode="both"):
+        result = {"scenario": "A1"}
+        if mode in ("both", "weak"):
+            self.server("unsigned-handshake")
+            self.member(weaknesses=["unsigned-handshake"])
+            self.launch("mallory","--attack","A1","--weak","unsigned-handshake","--tamper-request")
+            self.member(command="spend",weaknesses=["unsigned-handshake"],port=self.mallory_port,success=False)
+            self.stop()
+            log=(self.logs/"mallory.log").read_text("utf-8")
+            if "login_interactive_finish" not in log or "changed signed request" not in log:
+                raise RuntimeError("A1 did not observe/tamper integrated authentication/request")
+            if "request signature or sequence verification FAILED" not in (self.logs/"server.log").read_text("utf-8"):
+                raise RuntimeError("signed request tampering not rejected")
+            result.update(login_exposed=True, signed_request_tamper="rejected")
+        if mode in ("both", "secure"):
+            self.server()
+            self.launch("mallory","--attack","A1")
+            self.member(port=self.mallory_port,success=False)
+            if "hs-server signature verification FAILED" not in (self.logs/"M1.log").read_text("utf-8"):
+                raise RuntimeError("secure handshake failed for unexpected reason")
+            result["secure_handshake"] = "rejected"
+        return result
 
-    def a5(self):
-        for weak in (True,False):
+    def a5(self, mode="both"):
+        outcomes = {"scenario": "A5"}
+        for weak in self.phases(mode):
             self.server(*(["no-proof"] if weak else []))
             operation=self.member(command="open-vault")["result"]["id"]
             for name in ["M1","M2"]:
@@ -135,24 +146,26 @@ class Demo:
             result=self.member("M3","contribute","--operation",operation,"--cheat","A5",success=weak)
             if weak:
                 if result["result"]["state"]!="failed":raise RuntimeError("A5 weak vault unexpectedly recovered")
+                outcomes["weak"] = "vault recovery failed"
             else:
                 if "proof verification FAILED" not in result.get("error",""):raise RuntimeError("A5 rejected for wrong reason")
                 result=self.member("M4","contribute","--operation",operation,"--output",str(self.root/"A5-recovered.bin"))
                 if result["result"]["state"]!="opened":raise RuntimeError("A5 substitution failed")
                 if (self.root/"A5-recovered.bin").read_bytes()!=(self.root/"input.txt").read_bytes():raise RuntimeError("A5 content mismatch")
+                outcomes["secure"] = "M3 rejected; M4 substituted; recovered"
             self.stop()
-        return {"scenario":"A5","weak":"vault recovery failed","secure":"M3 rejected; M4 substituted; recovered"}
+        return outcomes
 
-    def a7(self):
-        totals=[]
-        for unsigned in (True,False):
+    def a7(self, mode="both"):
+        outcomes = {"scenario": "A7"}
+        for unsigned in self.phases(mode):
             # Keep A1 carrier identical in both runs to isolate application signatures.
             flags=["unsigned-handshake"]+(["unsigned-ballots"] if unsigned else [])
             self.server(*flags)
             vote=self.member(command="spend",weaknesses=flags)["result"]
             self.member(weaknesses=flags)
             self.launch("mallory","--attack","A7","--weak","unsigned-handshake")
-            response=self.member("M1","ballot","--vote-number",str(vote["vote_number"]),"--vote","0",weaknesses=flags,port=6000,success=unsigned)
+            response=self.member("M1","ballot","--vote-number",str(vote["vote_number"]),"--vote","0",weaknesses=flags,port=self.mallory_port,success=unsigned)
             if not unsigned:
                 if "ballot signature" not in response.get("error",""):raise RuntimeError("A7 wrong rejection")
                 self.member("M1","ballot","--vote-number",str(vote["vote_number"]),"--vote","0",weaknesses=flags)
@@ -160,10 +173,12 @@ class Demo:
                 self.member(f"M{i}","ballot","--vote-number",str(vote["vote_number"]),"--vote",str(value),weaknesses=flags)
             for name in ["M1","M3","M5"]:
                 result=self.member(name,"contribute","--operation",vote["id"],weaknesses=flags)["result"]
-            totals.append(result["total"])
+            expected = 3 if unsigned else 2
+            if result["total"] != expected:raise RuntimeError(f"A7 unexpected total {result['total']}")
+            outcomes["weak_total" if unsigned else "signed_total"] = result["total"]
+            if not unsigned:outcomes["signed_tamper"] = "rejected"
             self.stop()
-        if totals!=[3,2]:raise RuntimeError(f"A7 unexpected totals {totals}")
-        return {"scenario":"A7","weak_total":3,"signed_total":2,"signed_tamper":"rejected"}
+        return outcomes
 
     def auth(self,plain=False):
         flags=["no-encryption"] if plain else []
@@ -176,20 +191,26 @@ class Demo:
         self.server()
         self.member()
         self.launch("mallory","--attack","replay-frame")
-        self.member(port=6000,success=False)
+        self.member(port=self.mallory_port,success=False)
         time.sleep(.2)
         if "nonce validation FAILED" not in (self.logs/"server.log").read_text("utf-8"):raise RuntimeError("replay not rejected")
         return {"scenario":"replay","result":"nonce replay rejected"}
 
-    def a3(self):
-        attempts=[]
-        for weak in (True,False):
+    @staticmethod
+    def phases(mode):
+        if mode not in ("weak", "secure", "both"):
+            raise ValueError("invalid comparison mode")
+        return (True, False) if mode == "both" else (mode == "weak",)
+
+    def a3(self, mode="both"):
+        outcomes = {"scenario": "A3"}
+        for weak in self.phases(mode):
             self.server(*(["short-challenge"] if weak else []))
             self.member("M3")
             response=self.member("M3","a3","--attempts","256" if weak else "8",success=weak)
-            attempts.append(response["attempts"])
+            outcomes["weak_attempts" if weak else "secure_rejected_attempts"] = response["attempts"]
             self.stop()
-        return {"scenario":"A3","weak_attempts":attempts[0],"secure_rejected_attempts":attempts[1]}
+        return outcomes
 
 
 def main():
@@ -199,11 +220,14 @@ def main():
     parser.add_argument("--n",type=int,default=5)
     parser.add_argument("--t",type=int,default=3)
     parser.add_argument("--votes",default="1,0,1,0,1")
+    parser.add_argument("--server-port",type=int,default=5050)
+    parser.add_argument("--mallory-port",type=int,default=6000)
+    parser.add_argument("--mode",choices=["weak","secure","both"],default="both")
     args=parser.parse_args()
     if not 1<=args.t<=args.n:parser.error("require 1<=t<=n")
     if args.scenario in ("A5","A7","A3") and (args.n,args.t)!=(5,3):parser.error("attack scenario requires default 3-of-5")
     root=args.run_dir or Path("runtime")/"demos"/(args.scenario+"-"+secrets.token_hex(6))
-    demo=Demo(root,args.n,args.t)
+    demo=Demo(root,args.n,args.t,server_port=args.server_port,mallory_port=args.mallory_port)
     try:
         demo.setup()
         if args.scenario=="vote":
@@ -212,6 +236,8 @@ def main():
             result=demo.vote(votes)
         elif args.scenario in ("secure","plain"):
             result=demo.auth(args.scenario=="plain")
+        elif args.scenario in ("A1", "A5", "A7", "A3"):
+            result=getattr(demo,args.scenario.lower())(args.mode)
         else:
             result=getattr(demo,args.scenario.lower())()
         (root/"result.json").write_text(json.dumps(result,indent=2),encoding="utf-8")

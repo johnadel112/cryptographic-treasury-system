@@ -22,9 +22,9 @@ NAMES = {"plain":"1_plain", "secure":"2_secure", "A1":"3_A1_mitm", "A3":"4_A3_sh
 FILTER = "tcp.port == 5050 || tcp.port == 6000"
 
 
-def inspect_capture(tshark, capture, scenario):
-    result = subprocess.run([tshark,"-r",str(capture),"-Y",FILTER+" && tcp.len > 0 && !tcp.analysis.retransmission",
-        "-T","fields","-e","tcp.stream","-e","tcp.srcport","-e","tcp.payload"],capture_output=True,text=True,check=True)
+def inspect_capture(tshark, capture, scenario, *, display_filter=FILTER):
+    result = subprocess.run([tshark,"-r",str(capture),"-Y","("+display_filter+") && tcp.len > 0 && !tcp.analysis.retransmission",
+        "-T","fields","-e","tcp.stream","-e","tcp.srcport","-e","tcp.payload"],capture_output=True,text=True,check=True,timeout=15)
     streams = {}
     for line in result.stdout.splitlines():
         parts = line.split("\t")
@@ -56,7 +56,7 @@ def inspect_capture(tshark, capture, scenario):
     if scenario=="replay" and repeats<1:raise RuntimeError("replayed encrypted frame not observed")
     return {"payload_packets":len(result.stdout.splitlines()), "tcp_streams":len({k[0] for k in streams}),
             "reassembled_frames":len(frames),"repeated_ciphertexts":repeats,"group_verified":True,
-            "filter":FILTER,"scenario":scenario}
+            "filter":display_filter,"scenario":scenario}
 
 
 def main():

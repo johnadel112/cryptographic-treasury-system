@@ -4,6 +4,9 @@ Install playwright in the dashboard venv, then: python scripts/verify_lab_browse
 import argparse
 from datetime import datetime, timezone
 import json
+import hashlib
+import io
+import zipfile
 from pathlib import Path
 import secrets
 import shutil
@@ -23,6 +26,7 @@ def main():
     parser.add_argument("--hub-port", type=int, default=8600)
     parser.add_argument("--member-base-port", type=int, default=8601)
     parser.add_argument("--browser", help="Optional installed Chromium/Edge executable")
+    parser.add_argument("--attack-lab", action="store_true", help="also verify live attack controls and normal-state preservation")
     args = parser.parse_args()
     from playwright.sync_api import sync_playwright, expect
     root = args.run_dir or BASE / "runtime" / ("lab-browser-" + secrets.token_hex(5))
@@ -116,12 +120,80 @@ def main():
                     if attempt == 29: raise
                     time.sleep(.2)
             pages[4].get_by_text("Last verified snapshot:", exact=False).wait_for(timeout=30000)
+            attack_report = None
+            if args.attack_lab:
+                # Show actual member-published operation IDs before closing tabs.
+                hub.get_by_test_id("stSidebar").get_by_text("Guided Demonstration", exact=True).click()
+                hub.get_by_text("Member-reported operation progress", exact=True).wait_for()
+                assert "vote-1" in hub.inner_text("body")
+                hub.screenshot(path=str(root / "presenter.png"), full_page=True)
+                for page in pages.values():
+                    page.close()
+                time.sleep(2)  # finish any in-flight authenticated refresh
+                def digest_normal():
+                    return {str(p.relative_to(lab.data)): hashlib.sha256(p.read_bytes()).hexdigest()
+                            for p in lab.data.rglob("*") if p.is_file()}
+                before = digest_normal()
+                hub.get_by_test_id("stSidebar").get_by_text("Live Attack Laboratory", exact=True).click()
+                hub.get_by_role("checkbox", name="Capture loopback traffic with detected tshark").check()
+                results = {}
+                for scenario in ("A1", "A5", "A7", "transport", "replay"):
+                    if scenario != "A1":
+                        hub.get_by_label("Scenario", exact=True).click()
+                        hub.get_by_role("option", name=scenario+" /", exact=False).click()
+                    button = "Run secure" if scenario == "replay" else "Run both and compare"
+                    hub.get_by_role("button", name=button, exact=True).click()
+                    # Browser polling must expose actual process events during execution.
+                    hub.get_by_text("Executing independent CLI processes...", exact=True).first.wait_for(timeout=20000)
+                    deadline = time.monotonic() + 240
+                    while time.monotonic() < deadline:
+                        snapshot = json.loads((root / "attack-lab" / "status.json").read_text("utf-8"))
+                        records = snapshot["runs"].get(scenario, {})
+                        if records and not snapshot["active"]:
+                            break
+                        assert hub.get_by_test_id("stException").count() == 0
+                        time.sleep(.4)
+                    else:
+                        raise AssertionError("Browser demonstration timed out")
+                    assert all(r["status"] == "Verified" for r in records.values()), records
+                    results[scenario] = {m: {k: r[k] for k in ("id", "status", "result", "elapsed", "capture")} for m, r in records.items()}
+                    expected_panels = len(records)
+                    expect(hub.get_by_text("Observed status: Verified", exact=False)).to_have_count(expected_panels, timeout=10000)
+                    hub.screenshot(path=str(root / ("attack-"+scenario+".png")), full_page=True)
+                    if scenario == "A5":
+                        hub.get_by_role("button", name="Prepare evidence export", exact=True).last.click()
+                        with hub.expect_download() as downloaded:
+                            hub.get_by_role("button", name="Download measured evidence", exact=True).click()
+                        with zipfile.ZipFile(downloaded.value.path()) as bundle:
+                            assert json.loads(bundle.read("result.json"))["secure"].startswith("M3 rejected")
+                            assert not any("data/" in n or n.endswith(".secret") for n in bundle.namelist())
+                # Real user Stop -> cancellation, then Reset -> empty measured view.
+                hub.get_by_label("Scenario", exact=True).click()
+                hub.get_by_role("option", name="A3 /", exact=False).click()
+                hub.get_by_role("button", name="Run both and compare", exact=True).click()
+                stop = hub.get_by_role("button", name="Stop demonstration", exact=True)
+                expect(stop).to_be_enabled(timeout=15000)
+                stop.click()
+                reset = hub.get_by_role("button", name="Reset laboratory", exact=True)
+                expect(reset).to_be_enabled(timeout=30000)
+                snapshot = json.loads((root / "attack-lab" / "status.json").read_text("utf-8"))
+                assert all(r["status"] == "Cancelled" for r in snapshot["runs"]["A3"].values())
+                reset.click()
+                expect(hub.get_by_text("Observed status: Not executed", exact=False)).to_have_count(2, timeout=10000)
+                assert digest_normal() == before
+                hub.get_by_test_id("stSidebar").get_by_text("Recorded Evidence", exact=True).click()
+                hub.get_by_text("Historical integration evidence.", exact=False).wait_for()
+                assert hub.get_by_test_id("stException").count() == 0
+                attack_report = dict(results=results, cancellation=True, reset=True, normal_state_unchanged=True,
+                    evidence_export=True, presenter_public_ids=True, historical_evidence=True)
             browser.close()
         result = {"created_utc": datetime.now(timezone.utc).isoformat(), "workspaces": 5,
                   "independent_processes": 7, "same_opening": True, "two_insufficient": True,
                   "vault_contributors": ["M1", "M3", "M5"], "recovered_bytes_match": True,
                   "automatic_refresh": True, "drafts_preserved": True, "yes_count": 3,
                   "approved": True, "tally_contributors": ["M2", "M4", "M5"], "hub_relaunch": True}
+        if attack_report is not None:
+            result["attack_lab"] = attack_report
         (root / "browser-result.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
         print(json.dumps({"run_dir": str(root), **result}), flush=True)
     finally:

@@ -1,11 +1,29 @@
 # Cryptographic Treasury System
 
+## Start the five-member dashboard on Windows
+
+From the downloaded workspace folder or this repository folder, run:
+
+```powershell
+.\start_demo.cmd
+```
+
+Open the central dashboard at http://127.0.0.1:8500 and use its M1–M5 cards. Member workspaces run independently on ports 8501–8505 and connect to the same authenticated TCP server on port 5050. The older `python -m treasury.dashboard` command starts only one member (M1 by default); use the startup script for the full demonstration. Keep the launcher terminal open.
+
+For the shared vault and private vote walkthrough, see [the 15-minute demonstration guide](docs/MULTI_MEMBER_DEMO.md).
+
+## Live laboratory and presenter mode
+
+Run `start_demo.cmd` and open http://127.0.0.1:8500. The hub includes Overview, Member Workspaces, Guided Demonstration, Live Attack Laboratory, Recorded Evidence and Evaluation Controls. A1, A5, A7, A3, replay and transport demonstrations execute the existing real programs in fresh isolated runtimes on ports 15050/16000. Weak and secure comparisons have independent identities, measured results, live role logs, cancellation, evidence export and optional loopback captures.
+
+Guided Demonstration shows actual operation IDs and public progress published by independently authenticated member tabs. It never acts as a member or reads private owner files. The normal vault, voting state and five member workspaces remain separate. See [Live Attack Laboratory](docs/LIVE_ATTACK_LAB.md) for controls, the 15-minute presenter flow, original CLI commands, isolation, known limitations and formal assignment captures on 5050/6000.
+
 German International University, ICS505 Cryptography. Deadline: 12 December 2026.
 GROUP: `16002216-16003727-16004417-16005162`.
 
 John: identities, certificates, secure channel, integration. Essam: Schnorr login and signed requests. Divan: Shamir/Feldman and threshold vault. Yassin: homomorphic voting. Original commits remain in Git history. Name-to-student-ID mapping still needs team confirmation.
 
-The three milestones run in one Python `treasury` package using independent owner processes and framed TCP on localhost. Secure mode is the default. An optional owner-local Streamlit dashboard is available on the dashboard branch; the underlying roles still use secure TCP.
+The three milestones run in one Python `treasury` package using independent owner processes and framed TCP on localhost. Secure mode is the default. The central Streamlit hub and owner-local dashboards are included; the underlying roles still use secure TCP.
 
 ```mermaid
 flowchart LR

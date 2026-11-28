@@ -1,8 +1,16 @@
 # Five-member live demonstration
 
+## Live laboratory and presenter mode
+
+Run `start_demo.cmd` and open http://127.0.0.1:8500. The hub includes Overview, Member Workspaces, Guided Demonstration, Live Attack Laboratory, Recorded Evidence and Evaluation Controls. A1, A5, A7, A3, replay and transport demonstrations execute the existing real programs in fresh isolated runtimes on ports 15050/16000. Weak and secure comparisons have independent identities, measured results, live role logs, cancellation, evidence export and optional loopback captures.
+
+Guided Demonstration shows actual operation IDs and public progress published by independently authenticated member tabs. It never acts as a member or reads private owner files. The normal vault, voting state and five member workspaces remain separate. See [Live Attack Laboratory](LIVE_ATTACK_LAB.md) for controls, the 15-minute presenter flow, original CLI commands, isolation, known limitations and formal assignment captures on 5050/6000.
+
 ## One Windows command
 
 From the repository root: `start_demo.cmd` (PowerShell: `.\start_demo.cmd`). Python must be available on PATH; the first launch needs package download access. Later runs reuse the environment and `runtime/lab`. The script starts the treasury server, central Streamlit hub and all five fixed-owner workspaces. It opens http://127.0.0.1:8500 automatically.
+
+The downloaded outer `Treasury_Starter_Project` folder also contains a forwarding `start_demo.cmd`, so the same PowerShell command works directly from the workspace folder. Each browser tab is titled with its member name to make switching between owners easier.
 
 | Role | Default address |
 |---|---|
@@ -53,6 +61,8 @@ Spend two minutes on architecture and independent owner login, four on the share
 
 `python -m pytest -v` includes tests/test_lab.py and tests/test_dashboard.py: startup of seven processes, private-directory guard on supervisor/hub, runtime lock, occupied-port preservation, member relaunch and independent CLI contributions to the same opening. UI tests cover both login methods, real vault/vote flow and protocol rejection.
 
+The process test also installs a file-open audit guard inside each member subprocess: access to any other member, server or founder private directory fails the test. All five independently read the opened operation through authenticated TCP. This verifies application file access; as with the original CLI, protection against hostile programs running under the same Windows account requires separate OS accounts and ACLs.
+
 For real browser automation, install Playwright in the dashboard environment (`python -m pip install playwright==1.65.2`). On Windows the script uses installed Edge; elsewhere use `python -m playwright install chromium` or `--browser PATH`.
 
 ```sh
@@ -62,6 +72,8 @@ python scripts/verify_lab_browser.py
 This launches its own fresh runtime/ports, opens all five actual workspaces, verifies auto-synchronized 2/3 then 3/3 recovery and downloaded bytes, casts five encrypted ballots, decrypts the aggregate through three different owner UIs, checks draft preservation and relaunches a stopped member through the hub. Results/screenshots/logs are recorded only after real execution; the seven test processes are stopped in finally. It does not read owner private files in the controller.
 
 ## Measured browser verification, 28 November 2026
+
+Latest workspace verification: **70 targeted tests passed** (one third-party pandas deprecation warning), including the member subprocess file-access guards. The five-browser run again verified M1/M3/M5 opening one vault, matching recovered bytes, automatic refresh, all five ballots, M2/M4/M5 tally contributions and hub relaunch. The outer-folder Windows command started all seven processes on alternate ports and its `--stop` command shut them down. Evidence: [latest browser result](evidence/multi-member-review-browser.json) and [latest targeted tests](evidence/multi-member-review-tests.xml).
 
 The actual five-owner browser run verified a shared opening: M1/M3 alone remained collecting; M5 completed recovery; all five tabs automatically displayed M1/M3/M5 and the opened state; downloaded bytes matched the founder's original plaintext. It also cast five encrypted ballots, used M2/M4/M5 to decrypt the aggregate, observed 3 yes / Approved in every tab, preserved unsent spending/ballot drafts through timer updates, and relaunched M4 from the central card. [Measured result](evidence/multi-member-browser.json), [hub screenshot](images/multi-member-hub.png), [opened vault](images/multi-member-vault.png), [final vote](images/multi-member-vote.png).
 

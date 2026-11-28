@@ -11,7 +11,7 @@ if str(BASE) not in sys.path:
 import streamlit as st
 from dashboard.service import DashboardError, MemberDashboard, OwnerConfig, event
 
-st.set_page_config(page_title="Treasury | Member workspace", page_icon="T", layout="wide")
+st.set_page_config(page_title=f"{os.environ.get('TREASURY_DASHBOARD_MEMBER', 'M1')} | Treasury", page_icon="T", layout="wide")
 st.markdown("""<style>
 .block-container {max-width:1200px;padding-top:2.5rem;padding-bottom:3rem;}
 [data-testid="stSidebar"] {background:#10243a;}
@@ -49,6 +49,13 @@ def refresh():
         st.session_state.snapshot = service().execute("overview")
         st.session_state.connected = True
         st.session_state.last_sync = datetime.now(timezone.utc).strftime("%H:%M:%S UTC")
+        if os.environ.get("TREASURY_LAB_ROOT"):
+            from dashboard.laboratory import publish_progress
+            try:
+                publish_progress(os.environ["TREASURY_LAB_ROOT"], owner.name,
+                                 st.session_state.snapshot, service().method)
+            except OSError:
+                pass  # optional public presenter projection cannot invalidate a verified response
         return True
     except DashboardError as exc:
         st.session_state.connected = False
