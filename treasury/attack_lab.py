@@ -271,6 +271,11 @@ class AttackLab:
                 lease.acquire_lock()
                 for port in PORTS:
                     with socket.socket() as sock:
+                        # Match the Unix listeners: closed connections may remain
+                        # in TIME_WAIT, but an active listener must still reject bind.
+                        # Windows SO_REUSEADDR can steal live bindings; never use it here.
+                        if os.name != "nt":
+                            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
                         sock.bind(("127.0.0.1", port))
             except (OSError, ValueError) as exc:
                 if lease.lockfile:

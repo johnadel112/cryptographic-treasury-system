@@ -1,6 +1,7 @@
 """Real CLI attack execution plus controller rejection/lifecycle regression checks."""
 import io
 import json
+import os
 from pathlib import Path
 import socket
 import threading
@@ -88,6 +89,8 @@ def test_unknown_selection_and_no_arbitrary_target(manager):
 
 def test_occupied_port_does_not_terminate_listener(manager):
     with socket.socket() as sock:
+        if os.name != "nt":
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         sock.bind(("127.0.0.1", PORTS[0]))
         sock.listen()
         with pytest.raises(ValueError, match="occupied"):
