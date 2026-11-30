@@ -42,6 +42,9 @@ class ProcessTests(unittest.TestCase):
     def setUp(self):
         self.logs = self.root / self._testMethodName
         self.env = dict(os.environ, TREASURY_LOG_DIR=str(self.logs))
+        with socket.socket() as a, socket.socket() as b:
+            a.bind(("127.0.0.1", 0)); b.bind(("127.0.0.1", 0))
+            self.port, self.mallory_port = a.getsockname()[1], b.getsockname()[1]
         self.processes = []
         self.streams = []
 
@@ -54,6 +57,8 @@ class ProcessTests(unittest.TestCase):
             stream.close()
 
     def launch(self, module, *args):
+        if module == "mallory":
+            args = (*args, "--port", str(self.mallory_port), "--server-port", str(self.port))
         self.logs.mkdir(exist_ok=True)
         stream = (self.logs / (module + ".output")).open("w", encoding="utf-8")
         self.streams.append(stream)
@@ -72,15 +77,15 @@ class ProcessTests(unittest.TestCase):
         self.fail(f"Missing log {name}: {text}; files=" + str({p.name: p.read_text('utf-8') for p in self.logs.glob('*')}))
 
     def server(self, weak=None):
-        args = ["--once", "--data-dir", str(self.data)]
+        args = ["--once", "--data-dir", str(self.data), "--port", str(self.port)]
         if weak:
             args += ["--weak", weak]
         process = self.launch("server", *args)
         self.wait_log("server", "listening on")
         return process
 
-    def member(self, weak=None, port=5050, message="probe-public-marker"):
-        args = ["--name", "M1", "--data-dir", str(self.data), "--port", str(port), "--message", message]
+    def member(self, weak=None, port=None, message="probe-public-marker"):
+        args = ["--name", "M1", "--command", "probe", "--data-dir", str(self.data), "--port", str(self.port if port is None else port), "--message", message]
         if weak:
             args += ["--weak", weak]
         return subprocess.run([sys.executable, "-m", "treasury.member", *args], cwd=PROJECT,
@@ -109,7 +114,7 @@ class ProcessTests(unittest.TestCase):
         server = self.server("unsigned-handshake")
         mallory = self.launch("mallory", "--attack", "A1", "--weak", "unsigned-handshake")
         self.wait_log("mallory", "listening on")
-        member = self.member("unsigned-handshake", port=6000, message="A1-public-evidence-marker")
+        member = self.member("unsigned-handshake", port=self.mallory_port, message="A1-public-evidence-marker")
         self.assertEqual(member.returncode, 0, member.stderr)
         server.wait(timeout=10)
         mallory.wait(timeout=10)
@@ -121,7 +126,7 @@ class ProcessTests(unittest.TestCase):
         server = self.server()
         mallory = self.launch("mallory", "--attack", "A1")
         self.wait_log("mallory", "listening on")
-        member = self.member(port=6000)
+        member = self.member(port=self.mallory_port)
         self.assertNotEqual(member.returncode, 0)
         self.assertIn("hs-server signature verification FAILED", member.stderr)
         server.wait(timeout=10)
@@ -133,7 +138,7 @@ class ProcessTests(unittest.TestCase):
         server = self.server()
         mallory = self.launch("mallory", "--attack", "replay-frame")
         self.wait_log("mallory", "listening on")
-        self.member(port=6000)
+        self.member(port=self.mallory_port)
         server.wait(timeout=10)
         mallory.wait(timeout=10)
         self.wait_log("server", "nonce validation FAILED: expected 1, got 0")
@@ -143,7 +148,7 @@ class ProcessTests(unittest.TestCase):
         server = self.server()
         mallory = self.launch("mallory", "--attack", "tamper-frame")
         self.wait_log("mallory", "listening on")
-        member = self.member(port=6000)
+        member = self.member(port=self.mallory_port)
         self.assertNotEqual(member.returncode, 0)
         server.wait(timeout=10)
         mallory.wait(timeout=10)
@@ -152,7 +157,7 @@ class ProcessTests(unittest.TestCase):
     def bad_member_signature(self, final):
         server = self.server()
         _, public = generate_p256_keypair()
-        with socket.create_connection(("127.0.0.1", 5050), timeout=5) as sock:
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
             send_json(sock, {"cert": self.identity.certificate, "X": point_hex(public)})
             self.assertIn("sig", recv_json(sock))
             send_json(sock, final)
@@ -188,7 +193,7 @@ class ProcessTests(unittest.TestCase):
     def bad_cert(self, cert, expected):
         server = self.server()
         _, public = generate_p256_keypair()
-        with socket.create_connection(("127.0.0.1", 5050), timeout=5) as sock:
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
             send_json(sock, {"cert": cert, "X": point_hex(public)})
             self.assertIsNone(recv_json(sock))
         server.wait(timeout=10)
@@ -208,7 +213,7 @@ class ProcessTests(unittest.TestCase):
 
     def test_network_malformed_frame(self):
         server = self.server()
-        with socket.create_connection(("127.0.0.1", 5050), timeout=5) as sock:
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
             sock.sendall(bytes(4))
             self.assertEqual(sock.recv(1), b"")
         server.wait(timeout=10)
@@ -216,19 +221,19 @@ class ProcessTests(unittest.TestCase):
 
     def test_application_operations_fail_closed_until_integration(self):
         server = self.server()
-        with socket.create_connection(("127.0.0.1", 5050), timeout=5) as sock:
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
             with member_handshake(sock, self.identity, logging.getLogger("test-session")) as session:
                 self.assertFalse(session.authenticated)
                 session.send({"op": "spend", "seq": 1, "body": {"amount": 50}})
                 reply = session.receive()
                 self.assertFalse(reply["ok"])
-                self.assertIn("not implemented", reply["error"])
+                self.assertIn("not authenticated", reply["error"])
                 self.assertFalse(session.authenticated)
         server.wait(timeout=10)
 
     def test_encrypted_non_object_rejected(self):
         server = self.server()
-        with socket.create_connection(("127.0.0.1", 5050), timeout=5) as sock:
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
             with member_handshake(sock, self.identity, logging.getLogger("test-session")) as session:
                 send_frame(sock, session.channel.encrypt(b"[]"))
                 self.assertIsNone(session.receive())
@@ -238,7 +243,7 @@ class ProcessTests(unittest.TestCase):
 
     def test_unexpected_disconnect_during_handshake(self):
         server = self.server()
-        with socket.create_connection(("127.0.0.1", 5050), timeout=5) as sock:
+        with socket.create_connection(("127.0.0.1", self.port), timeout=5) as sock:
             sock.sendall(b"\x00\x00")
         server.wait(timeout=10)
         self.wait_log("server", "Connection closed in the middle of a frame")
