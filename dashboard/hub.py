@@ -11,6 +11,7 @@ import streamlit as st
 from dashboard.laboratory import (read_status, submit, run_root, LogTail, events,
                                   export_evidence, progress_reports)
 from treasury.attack_catalog import SCENARIOS, ROLES
+from dashboard.attack_views import observations, render, terminals, comparison
 
 st.set_page_config(page_title="Treasury | Five-member dashboard", page_icon="T", layout="wide")
 st.markdown("""<style>
@@ -159,7 +160,8 @@ def laboratory():
         st.code(spec["source"], language="text")
     st.checkbox("Capture loopback traffic with detected tshark", key="capture_live")
 
-    @st.fragment(run_every=1)
+    auto = st.toggle("Refresh live observations", value=True)
+    @st.fragment(run_every=1 if auto else None)
     def execution():
         state = read_status(attack_root)
         cap = state.get("capture_capability", {})
@@ -199,7 +201,7 @@ def laboratory():
                     st.metric("Elapsed", f"{elapsed:.1f} s")
                 if status == "Verified":
                     if mode == "weak":
-                        st.error("Expected weakness observed in the isolated run.")
+                        st.warning("Measured weak-mode result verified against the scenario contract.")
                     else:
                         st.success("Expected protection observed in the executed scenario.")
                     st.json(record["result"])
@@ -207,8 +209,10 @@ def laboratory():
                     st.error("Unverified: " + record.get("error", "No result"))
                 elif status == "Running":
                     st.info("Executing independent CLI processes...")
+                model = observations(attack_root, record)
+                render(st, scenario, mode, record, model)
                 if record.get("id"):
-                    measured = events(attack_root, record["id"])
+                    measured = model.get("events", [])
                     actions = [v for v in measured if v["stage"] == "Member action returned" and v.get("result")]
                     if actions:
                         last = actions[-1]
@@ -221,33 +225,25 @@ def laboratory():
                     if capture.get("bytes"):
                         st.caption(f"{capture['bytes']} bytes / {capture['tcp_streams']} TCP streams / {capture['reassembled_frames']} frames")
                     if status not in ("Running", "Queued") and record.get("finished"):
+                        packet_path = run_root(attack_root, record["id"]) / "traffic.pcapng"
+                        if packet_path.is_file() and not packet_path.is_symlink() and packet_path.stat().st_size <= 20_000_000:
+                            st.download_button("Download actual packet capture", packet_path.read_bytes(), file_name=record["id"] + ".pcapng", key="pcap_" + record["id"])
                         st.button("Prepare evidence export", key="export_"+record["id"], on_click=prepare_export, args=(record["id"],))
                         download = st.session_state.get("evidence_download")
                         if download and download[0] == record["id"]:
                             st.download_button("Download measured evidence", download[1], file_name=record["id"]+".zip", key="download_"+record["id"], mime="application/zip")
+        comparison(st, scenario, runs, attack_root)
         available = {v["id"]: v for v in runs.values() if v.get("id")}
         if available:
             selected = st.selectbox("Execution to inspect", list(available), key="inspect_"+scenario)
-            role = st.selectbox("Log role", ROLES, key="log_role")
-            tails = st.session_state.setdefault("log_tails", {})
-            key = (selected, role)
-            if key not in tails:
-                if len(tails) >= 18:
-                    tails.pop(next(iter(tails)))
-                tails[key] = LogTail()
-            log = tails[key].read(run_root(attack_root, selected) / "logs" / (role + ".log"))
-            with st.expander("Live terminal logs", expanded=True):
-                st.caption("Last 160 lines; incremental 64 KB reads. Public transcript hex is abbreviated. Exact program logs are included in exports.")
-                highlights = [line for line in log.splitlines() if any(w in line.lower() for w in ("failed", "rejected", "rejection", "completed", " ok", "recovery"))][-3:]
-                for line in highlights:
-                    if any(w in line.lower() for w in ("failed", "rejected", "rejection")):
-                        st.warning(line[:240])
-                    else:
-                        st.success(line[:240])
-                st.code(log or "No output from this role yet.", language="text")
+            inspected = observations(attack_root, available[selected])
+            terminals(st, attack_root, selected, inspected)
             with st.expander("Measured execution timeline", expanded=True):
                 st.caption("Actual process and result events. Authentication checks appear in the matching member/server logs; they are not inferred from a diagram.")
-                measured = events(attack_root, selected)
+                measured = inspected.get("events", [])
+                stages = st.multiselect("Timeline event filter", sorted({v["stage"] for v in measured}), key="timeline_" + selected)
+                if stages:
+                    measured = [v for v in measured if v["stage"] in stages]
                 st.dataframe([{"Time": v["time"], "Event": v["stage"],
                     "Details": json.dumps({k: val for k, val in v.items() if k not in ("time", "stage")})} for v in measured], hide_index=True, height=260)
         with st.expander("Wireshark and manual capture"):
@@ -299,6 +295,39 @@ elif page == "Recorded Evidence":
     historical()
 else:
     st.title("Evaluation Controls")
+    st.subheader("Fresh isolated threshold demonstration")
+    st.write("Create new certificates, owner shares and vault through the original independent CLIs. Each run gets a new directory; existing evidence and the five-member treasury are preserved.")
+    n = st.number_input("Members n", min_value=1, max_value=8, value=5, step=1)
+    t = st.number_input("Threshold t", min_value=1, max_value=int(n), value=min(3, int(n)), step=1)
+    confirmed = st.checkbox("I confirm a fresh isolated setup and authenticated CLI contributions")
+    if st.button("Create fresh setup and demonstrate threshold", disabled=not confirmed):
+        try:
+            submit(attack_root, "threshold", n=int(n), t=int(t), confirmed=confirmed)
+            st.success("Fresh setup requested. The supervisor will execute independent member processes.")
+        except (OSError, ValueError) as exc:
+            st.error(str(exc))
+    @st.fragment(run_every=2)
+    def threshold_status():
+        state = read_status(attack_root)
+        record = state.get("runs", {}).get("threshold", {}).get("secure", {})
+        st.write("Threshold execution: " + record.get("status", "Not executed"))
+        if record.get("error"):
+            st.error(record["error"])
+        model = observations(attack_root, record)
+        render(st, "threshold", "secure", record, model)
+        if record.get("result"):
+            st.json(record["result"])
+        if record.get("id"):
+            st.caption("Isolated runtime: " + record["id"])
+            terminals(st, attack_root, record["id"], model)
+            if record.get("finished"):
+                st.download_button("Download threshold evidence", export_evidence(attack_root, record["id"]), file_name=record["id"] + ".zip")
+        if st.button("Stop threshold demonstration", disabled=not state.get("active")):
+            control("stop")
+    threshold_status()
+    st.subheader("Original terminal workflow")
+    st.code("python -m treasury.demo vault --n 4 --t 2\npython -m treasury.demo vault --n 5 --t 4\npython -m treasury.demo A1\npython -m treasury.demo A5\npython -m treasury.demo A7\npython -m treasury.demo A3", language="text")
+    st.info("Official CLI workflow: server 5050 / Mallory 6000. Stop the normal treasury before those commands. The UI laboratory uses 15050 / 16000 and preserves the normal treasury.")
     st.code("start_demo.cmd", language="text")
     st.write("Start one server, the central hub and all five member workspaces. The launcher supervises isolated attacks too. Keep its terminal running.")
     st.code("start_demo.cmd --stop", language="text")

@@ -57,3 +57,9 @@ Framework references: [Streamlit AppTest](https://docs.streamlit.io/develop/api-
 Clean dashboard environment: `pip check` reports no broken requirements. Full suite: **136 passed, 1 third-party pandas deprecation warning in 290.98s**. After pinning the live-server dependency and improving protocol-error messages, the focused dashboard suite passed **5 tests in 33.43s**. [JUnit evidence](evidence/dashboard-tests.xml) contains the full run. CI runs the same suite on Windows/Ubuntu and Python 3.10/3.12; consult the dashboard PR checks for remote results.
 
 Headless Edge against the actual local Streamlit server verified connect, signed vault-opening and spending forms, no HTTP errors after the dependency fix, and desktop plus 390px mobile layouts. The mobile sidebar collapses and the page has no horizontal overflow. This [live voting screenshot](images/dashboard-voting.png) shows a real pending vote created during browser verification, not a mocked approval. The preview runtime is ignored by Git.
+
+## Evaluation interface updates
+
+Member vault and aggregate-decryption panels show the full operation ID in a copyable block, individual accepted-contributor indicators, and the authenticated contribution count against t. Voting continues to show encrypted ballot collection and the aggregate tally only; recovered vault files are retrieved through the owning authenticated member before download.
+
+The hub uses the same navy/cyan theme and exposes dedicated live attack diagrams, role terminals and public proof equations. Evaluation Controls runs isolated configurable threshold demonstrations after confirmation. It does not switch the identity of any member workspace. See [Live Attack Laboratory](LIVE_ATTACK_LAB.md) for observations, controls, privacy boundaries and limitations.

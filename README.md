@@ -12,6 +12,14 @@ Open the central dashboard at http://127.0.0.1:8500 and use its M1–M5 cards. M
 
 For the shared vault and private vote walkthrough, see [the 15-minute demonstration guide](docs/MULTI_MEMBER_DEMO.md).
 
+## Evaluation interface
+
+The Live Attack Laboratory has dedicated A1 handshake, A5 proof/contribution, A7 encrypted-ballot and A3 challenge-attempt views. Every observation comes from current CLI logs, public member responses or checked runner results. Missing observations remain unavailable. Role tabs support severity/text filters and raw downloads; the timeline can be filtered by event type. Pause **Refresh live observations** to inspect a stable screen.
+
+In **Evaluation Controls**, choose `n` and `t` (1 <= t <= n <= 8), confirm fresh isolated setup, and run the threshold demonstration. The supervisor invokes the existing founder/server/member CLIs in a new runtime on 15050; it checks that fewer than t contributions stay collecting and that the recovered bytes match. The regular five-member treasury stays separate. These automated examiner runs do not create additional member browser workspaces.
+
+For the 15-minute flow, see [the evaluation guide](docs/MULTI_MEMBER_DEMO.md). For observation contracts, limits and commands, see [the laboratory guide](docs/LIVE_ATTACK_LAB.md).
+
 ## Live laboratory and presenter mode
 
 Run `start_demo.cmd` and open http://127.0.0.1:8500. The hub includes Overview, Member Workspaces, Guided Demonstration, Live Attack Laboratory, Recorded Evidence and Evaluation Controls. A1, A5, A7, A3, replay and transport demonstrations execute the existing real programs in fresh isolated runtimes on ports 15050/16000. Weak and secure comparisons have independent identities, measured results, live role logs, cancellation, evidence export and optional loopback captures.

@@ -1,5 +1,6 @@
 """Unified authentication, signed operations, vault openings and private voting."""
 from datetime import datetime, timezone
+import json
 import secrets
 from .config import GROUP, P, Q, G, member_names
 from .encoding import H, canonical_json, group_int, hex_int, sha256
@@ -172,7 +173,8 @@ class TreasuryApplication:
         index = int(name[1:])
         c1 = group_int(operation["c1"])
         weak = "no-proof" if "no-proof" in self.weaknesses else None
-        if not verify_decryption_share(contribution, c1, verification_key=self.keys[index], member_index=index, weak=weak):
+        if not verify_decryption_share(contribution, c1, verification_key=self.keys[index], member_index=index, weak=weak,
+                audit=lambda values: self.log.info("PUBLIC_PROOF %s", json.dumps(dict(operation=operation_id, **values), sort_keys=True))):
             raise ValueError("decryption proof verification FAILED")
         operation["contributions"][name] = contribution
         state["used_proofs"].append(digest)

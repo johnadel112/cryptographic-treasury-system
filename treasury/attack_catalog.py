@@ -44,10 +44,17 @@ SCENARIOS = {
         math="HKDF derives separate keys for each direction. Handshakes are public; subsequent application frames are encrypted."),
 }
 MODES = ("weak", "secure", "both")
-ROLES = ("controller", "founder", "server", "M1", "M2", "M3", "M4", "M5", "mallory")
+ROLES = ("controller", "founder", "server", "M1", "M2", "M3", "M4", "M5", "M6", "M7", "M8", "mallory")
+
+
+def validate_threshold(n, t):
+    if type(n) is not int or type(t) is not int or not 1 <= t <= n <= 8:
+        raise ValueError("Require integer 1 <= t <= n <= 8")
 
 
 def validate_selection(scenario, mode):
+    if scenario == "threshold" and mode == "secure":
+        return
     if scenario not in SCENARIOS or mode not in MODES:
         raise ValueError("Unknown approved scenario or mode")
     if scenario == "replay" and mode != "secure":
@@ -57,6 +64,11 @@ def validate_selection(scenario, mode):
 def validate_result(scenario, mode, result):
     """Reject malformed/discrepant runner output; expected values are not observations."""
     validate_selection(scenario, mode)
+    if scenario == "threshold":
+        validate_threshold(result.get("n"), result.get("t"))
+        if result != dict(scenario="vault", n=result["n"], t=result["t"], combinations=2 if (result["n"], result["t"]) == (5, 3) else 1, recovery="verified"):
+            raise ValueError("Measured threshold result differs from contract")
+        return
     expected = {
         ("A1", "weak"): {"scenario": "A1", "login_exposed": True, "signed_request_tamper": "rejected"},
         ("A1", "secure"): {"scenario": "A1", "secure_handshake": "rejected"},
