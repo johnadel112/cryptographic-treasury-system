@@ -17,7 +17,7 @@ import sys
 import threading
 import time
 
-from .attack_catalog import ROLES, validate_selection, validate_result
+from .attack_catalog import ROLES, validate_selection, validate_result, validate_threshold
 from .demo import Demo
 from .lab import atomic_json
 
@@ -36,8 +36,8 @@ class Cancelled(Exception):
 
 class ObservedDemo(Demo):
     """Same scenarios, with cancellable independent processes and public events."""
-    def __init__(self, root, cancel, timeout=MAX_SECONDS):
-        super().__init__(root, server_port=PORTS[0], mallory_port=PORTS[1])
+    def __init__(self, root, cancel, timeout=MAX_SECONDS, n=5, t=3):
+        super().__init__(root, n, t, server_port=PORTS[0], mallory_port=PORTS[1])
         self.cancel = cancel
         self.deadline = time.monotonic() + timeout
         self.events = deque(maxlen=250)
@@ -112,7 +112,7 @@ class ObservedDemo(Demo):
     def setup(self):
         self.emit("Identity setup started")
         super().setup()
-        self.emit("Identity setup completed", members=5, threshold=3)
+        self.emit("Identity setup completed", members=self.n, threshold=self.t)
 
     def member(self, name="M1", command="login", *args, **kwargs):
         self.emit("Member action started", member=name, action=command)
@@ -255,8 +255,11 @@ class AttackLab:
         with self.lock:
             atomic_json(self.root / "status.json", dict(self.state, updated=utc()))
 
-    def start(self, scenario, mode, capture=False):
+    def start(self, scenario, mode, capture=False, *, n=5, t=3):
         validate_selection(scenario, mode)
+        validate_threshold(n, t)
+        if scenario != "threshold" and (n, t) != (5, 3):
+            raise ValueError("Attack comparisons require 3 of 5")
         if type(capture) is not bool:
             raise ValueError("capture must be boolean")
         with self.lock:
@@ -290,7 +293,7 @@ class AttackLab:
                 runs[phase] = {"status": "Queued", "scenario": scenario, "mode": phase}
             try:
                 self.publish()
-                self.thread = threading.Thread(target=self._execute, args=(scenario, modes, capture), daemon=True)
+                self.thread = threading.Thread(target=self._execute, args=(scenario, modes, capture, n, t), daemon=True)
                 self.thread.start()
             except BaseException:
                 self.state["active"] = False
@@ -298,7 +301,7 @@ class AttackLab:
                 self.port_lease = None
                 raise
 
-    def _execute(self, scenario, modes, capture):
+    def _execute(self, scenario, modes, capture, n=5, t=3):
         try:
             for mode in modes:
                 if self.cancel.is_set():
@@ -314,14 +317,16 @@ class AttackLab:
                 demo = None
                 packet = None
                 try:
-                    demo = ObservedDemo(root, self.cancel, self.timeout)
+                    demo = ObservedDemo(root, self.cancel, self.timeout, n, t)
                     demo.emit("Laboratory initialized", server_port=PORTS[0], mallory_port=PORTS[1])
                     demo.setup()
                     packet = Capture(demo, capture, self.capability)
                     with self.lock:
                         record["capture"] = packet.metadata.copy()
                     demo.emit("Demonstration started", scenario=scenario, mode=mode)
-                    if scenario == "transport":
+                    if scenario == "threshold":
+                        result = demo.vault()
+                    elif scenario == "transport":
                         result = demo.auth(mode == "weak")
                     elif scenario == "replay":
                         result = demo.replay()
@@ -333,6 +338,8 @@ class AttackLab:
                     # Parse the actual stored result; no historical evidence path is consulted.
                     measured = json.loads((root / "result.json").read_text("utf-8"))
                     validate_result(scenario, mode, measured)
+                    if scenario == "threshold" and (measured["n"], measured["t"]) != (n, t):
+                        raise ValueError("Measured threshold differs from requested parameters")
                     with self.lock:
                         record.update(status="Verified", result=measured)
                 except Exception as exc:
@@ -372,7 +379,11 @@ class AttackLab:
                 if not isinstance(data, dict):
                     raise ValueError("Invalid request")
                 action = data.get("action")
-                if action == "run" and set(data) == {"action", "scenario", "mode", "capture"}:
+                if action == "threshold" and set(data) == {"action", "n", "t", "confirmed"} and data["confirmed"] is True:
+                    self.start("threshold", "secure", n=data["n"], t=data["t"])
+                elif action == "run" and set(data) == {"action", "scenario", "mode", "capture"}:
+                    if data["scenario"] == "threshold":
+                        raise ValueError("Use confirmed fresh threshold setup")
                     self.start(data["scenario"], data["mode"], data["capture"])
                 elif action == "stop" and set(data) == {"action"}:
                     self.cancel.set()

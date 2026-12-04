@@ -9,7 +9,7 @@ import re
 import secrets
 import zipfile
 
-from treasury.attack_catalog import ROLES, validate_selection
+from treasury.attack_catalog import ROLES, validate_selection, validate_threshold
 
 
 def read_status(root):
@@ -19,12 +19,19 @@ def read_status(root):
         return {"active": False, "runs": {}, "message": "Waiting for laboratory supervisor"}
 
 
-def submit(root, action, scenario=None, mode=None, capture=False):
+def submit(root, action, scenario=None, mode=None, capture=False, *, n=5, t=3, confirmed=False):
     root = Path(root)
-    if action not in ("run", "stop", "reset"):
+    if action not in ("run", "stop", "reset", "threshold"):
         raise ValueError("Unapproved control")
     data = {"action": action}
+    if action == "threshold":
+        validate_threshold(n, t)
+        if confirmed is not True:
+            raise ValueError("Confirm fresh isolated setup first")
+        data.update(n=n, t=t, confirmed=True)
     if action == "run":
+        if scenario == "threshold":
+            raise ValueError("Use confirmed fresh threshold setup")
         validate_selection(scenario, mode)
         if type(capture) is not bool:
             raise ValueError("capture must be boolean")
@@ -42,8 +49,10 @@ def submit(root, action, scenario=None, mode=None, capture=False):
 
 
 def run_root(root, run_id):
-    if not isinstance(run_id, str) or not re.fullmatch(r"(?:A1|A5|A7|A3|replay|transport)-(?:weak|secure)-[0-9a-f]{16}", run_id):
+    if not isinstance(run_id, str) or not re.fullmatch(r"(?:A1|A5|A7|A3|replay|transport|threshold)-(?:weak|secure)-[0-9a-f]{16}", run_id):
         raise ValueError("Invalid run identifier")
+    if (Path(root) / "runs").is_symlink():
+        raise ValueError("Invalid evidence location")
     parent = (Path(root) / "runs").resolve()
     result = parent / run_id
     if result.is_symlink() or result.resolve().parent != parent:
@@ -84,6 +93,8 @@ class LogTail:
 
 def events(root, run_id):
     path = run_root(root, run_id) / "events.jsonl"
+    if path.is_symlink():
+        raise ValueError("Invalid event location")
     if not path.exists():
         return []
     with path.open("rb") as stream:
@@ -101,6 +112,8 @@ def events(root, run_id):
 
 def export_evidence(root, run_id):
     folder = run_root(root, run_id)
+    if (folder / "metadata.json").is_symlink() or (folder / "logs").is_symlink():
+        raise ValueError("Invalid evidence location")
     metadata = json.loads((folder / "metadata.json").read_text("utf-8"))
     if metadata["status"] in ("Running", "Queued"):
         raise ValueError("Wait for process cleanup before export")

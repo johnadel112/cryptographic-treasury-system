@@ -78,3 +78,13 @@ Latest workspace verification: **70 targeted tests passed** (one third-party pan
 The actual five-owner browser run verified a shared opening: M1/M3 alone remained collecting; M5 completed recovery; all five tabs automatically displayed M1/M3/M5 and the opened state; downloaded bytes matched the founder's original plaintext. It also cast five encrypted ballots, used M2/M4/M5 to decrypt the aggregate, observed 3 yes / Approved in every tab, preserved unsent spending/ballot drafts through timer updates, and relaunched M4 from the central card. [Measured result](evidence/multi-member-browser.json), [hub screenshot](images/multi-member-hub.png), [opened vault](images/multi-member-vault.png), [final vote](images/multi-member-vote.png).
 
 The actual Windows start_demo.cmd was also executed with an alternate local port block; all seven processes started, and `python -m treasury.lab --stop` shut them down cleanly without removing runtime files. The supervisor/hub private-directory guard and relaunch tests passed (3 tests); the dashboard protocol/UI tests passed (5 tests). Full suite: **139 passed, 1 third-party pandas deprecation warning in 278.44s**; [JUnit evidence](evidence/multi-member-tests.xml).
+
+## Updated 15-minute presenter checklist
+
+1. **0?2 minutes:** start in a new normal runtime (stop the previous supervisor first), show certificates and both independently authenticated login methods through M1/M2. Use Guided Demonstration for milestone navigation.
+2. **2?5 minutes:** request one vault opening. Copy the operation ID to M1/M3/M5; show two accepted contributors still collecting, then the third and the downloaded recovered file.
+3. **5?8 minutes:** collect five encrypted ballots and three independently authenticated aggregate-decryption contributions. Show only the final yes/no aggregate and approval decision.
+4. **8?12 minutes:** run both modes of A1 and A5 in Live Attack Laboratory. Explain the disabled protection, observed impact, actual rejection and mitigation. Inspect Mallory/server/member tabs and A5's public proof equations.
+5. **12?15 minutes:** show selected bonus A7 or A3, then examiner questions. For a new threshold, use Evaluation Controls, choose 2-of-4 or 4-of-5, explicitly confirm, and observe the fresh CLI run. Timing depends on the laptop and A3 randomness; rehearse before the assessment.
+
+Keep Wireshark on the loopback adapter before starting a comparison. UI laboratory traffic is 15050/16000; formal original CLI captures are 5050/6000. Use the matching filter and Follow TCP Stream, and download the actual evidence bundle. Do not present old recorded evidence as a current execution. Pausing live observations freezes the display but does not stop running CLI processes; use Stop for cancellation.

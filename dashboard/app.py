@@ -16,10 +16,10 @@ st.markdown("""<style>
 .block-container {max-width:1200px;padding-top:2.5rem;padding-bottom:3rem;}
 [data-testid="stSidebar"] {background:#10243a;}
 [data-testid="stSidebar"] * {color:#e6eef7;}
-[data-testid="stSidebar"] [data-baseweb="select"] * {color:#14263d;}
+[data-testid="stSidebar"] [data-baseweb="select"] * {color:#e2e8f0;}
 [data-testid="stSidebar"] a {background:#21425e;color:#e6eef7!important;border-color:#42637d;}
 [data-testid="stSidebar"] button {background:#21425e;border-color:#42637d;}
-[data-testid="stMetric"] {background:white;border:1px solid #dde5ed;border-radius:12px;padding:18px;}
+[data-testid="stMetric"] {background:#10243a;border:1px solid #334155;border-radius:12px;padding:18px;}
 [data-testid="stMetricValue"] {font-weight:650;}
 h1,h2,h3 {letter-spacing:-.025em;}
 [data-testid="stVerticalBlockBorderWrapper"] {border-radius:12px;}
@@ -202,6 +202,10 @@ def choose_operation(kind, states=None):
 
 def progress(operation):
     t = st.session_state.snapshot["t"]
+    st.code(operation["id"], language="text")
+    st.caption("Share this operation ID with the other members.")
+    accepted = set(operation.get("contributors", []))
+    st.markdown(" | ".join(f"**M{i} accepted**" if f"M{i}" in accepted else f"M{i} pending" for i in range(1, st.session_state.snapshot["n"] + 1)))
     st.write("Verified contributors: " + (", ".join(operation.get("contributors", [])) or "None yet"))
     c1, c2 = st.columns(2)
     c1.metric("State", operation["state"].capitalize())

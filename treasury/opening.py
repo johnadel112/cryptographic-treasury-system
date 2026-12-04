@@ -21,7 +21,7 @@ def make_decryption_share(share: int, member_index: int, c1: int,
 
 def verify_decryption_share(contribution: dict, c1: int, p: int = P, q: int = Q,
                             g: int = G, *, verification_key: int,
-                            member_index: int, weak: str | None = None) -> bool:
+                            member_index: int, weak: str | None = None, audit=None) -> bool:
     """Caller MUST supply trusted h_i and authenticated index, never peer's V_i."""
     try:
         if type(member_index) is not int or member_index < 1 or contribution["member_index"] != member_index:
@@ -30,14 +30,21 @@ def verify_decryption_share(contribution: dict, c1: int, p: int = P, q: int = Q,
             return False
         di = group_int(contribution["d_i"])
         if weak == "no-proof":
+            if audit:
+                audit(dict(member_index=member_index, decision="SKIPPED", c1=format(c1, "x")[:8], h_i=format(verification_key, "x")[:8], d_i=format(di, "x")[:8]))
             return True
         if set(contribution) != {"member_index", "d_i", "T1", "T2", "z"}:
             return False
         T1, T2 = group_int(contribution["T1"]), group_int(contribution["T2"])
         z = hex_int(contribution["z"], limit=q)
         e = H("dec", member_index, c1, verification_key, di, T1, T2, q=q)
-        return (pow(g, z, p) == T1 * pow(verification_key, e, p) % p and
-                pow(c1, z, p) == T2 * pow(di, e, p) % p)
+        first = pow(g, z, p) == T1 * pow(verification_key, e, p) % p
+        second = pow(c1, z, p) == T2 * pow(di, e, p) % p
+        if audit:
+            audit(dict(member_index=member_index, decision="OK" if first and second else "FAILED",
+                equation_1=first, equation_2=second,
+                **{k: format(v, "x")[:8] for k, v in dict(g=g, c1=c1, h_i=verification_key, d_i=di, T1=T1, T2=T2, e=e, z=z).items()}))
+        return first and second
     except (KeyError, ValueError, TypeError):
         return False
 
