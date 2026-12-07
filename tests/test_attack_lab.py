@@ -198,10 +198,10 @@ def test_hub_reruns_do_not_launch_and_show_real_comparison(manager, tmp_path, mo
     atomic_json(tmp_path / "lab.json", {"updated": __import__("treasury.attack_lab", fromlist=["utc"]).utc(),
         "server_running": True, "server_port": 5050, "members": []})
     app = AppTest.from_file(str(BASE / "dashboard" / "hub.py"), default_timeout=30).run()
-    app.radio(key="hub_page").set_value("Live Attack Laboratory").run()
+    app.button(key="nav_Live Attacks").click().run()
     assert not app.exception
     assert any("Not executed" in item.value for item in app.markdown)
-    next(b for b in app.button if b.label == "Run both and compare").click().run()
+    next(b for b in app.button if b.label == "Run Both and Compare").click().run()
     assert (manager.root / "request.json").exists()
     request = (manager.root / "request.json").read_bytes()
     app.run(); app.run()

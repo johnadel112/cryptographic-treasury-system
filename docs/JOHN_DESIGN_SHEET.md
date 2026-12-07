@@ -4,8 +4,7 @@
 
 GROUP: `16002216-16003727-16004417-16005162`. Team: John (infrastructure/channel/A1),
 Essam (login/requests/ledger), Divan (vault/threshold/A5), Yassin (voting/A7).
-The mapping of individual names to the four student IDs was not supplied; add it
-before combining the final design sheet. Keep the complete team sheet <=4 rendered pages.
+Student IDs: John Adel 16004417, Yassin Ahmed 16002216, Divan Bishoy 16003727, Mohamed Essam 16005162. Keep the complete team sheet <=4 rendered pages.
 
 | Value | Chosen/created by; when | Who knows it | Classification |
 |---|---|---|---|

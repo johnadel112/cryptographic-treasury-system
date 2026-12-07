@@ -18,7 +18,7 @@ def main():
     parser.add_argument("--init-identity", action="store_true")
     parser.add_argument("--weak", action="append", default=[], choices=APPLICATION_WEAKNESSES)
     parser.add_argument("--login", choices=["interactive", "noninteractive"], default="interactive")
-    parser.add_argument("--command", choices=["probe", "login", "request", "open-vault", "contribute", "spend", "ballot", "status", "ledger", "a3"], default="login")
+    parser.add_argument("--command", choices=["probe", "login", "request", "open-vault", "contribute", "spend", "ballot", "status", "ledger", "a3", "check-share"], default="login")
     parser.add_argument("--message", default="treasury channel demonstration")
     parser.add_argument("--op", default="ping")
     parser.add_argument("--body", default="{}")
@@ -66,6 +66,8 @@ def main():
                             result = client.request("open-vault", {})
                         elif args.command == "spend":
                             result = client.request("spend", {"amount": args.amount, "reason": args.reason})
+                        elif args.command == "check-share":
+                            result = client.check_share()
                         elif args.command == "contribute":
                             result = client.contribute(args.operation, cheat=args.cheat == "A5")
                         elif args.command == "ballot":

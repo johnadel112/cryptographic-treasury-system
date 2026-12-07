@@ -30,7 +30,7 @@ def issue_certificates(root: Path, n: int, t: int, log) -> None:
                  CERTIFICATE_EXPIRY, cert.sig[:8])
     write_new(root / "public" / "setup.json", canonical_json({"group": GROUP, "n": n, "t": t}))
     log.info("certificate setup complete n=%d t=%d", n, t)
-    # Divan vault setup is performed by vault_cli.py --setup (not here).
+    # Vault setup (shares, commitments, encrypted file) is done by vault_setup() in vault.py.
 
 
 def main() -> None:

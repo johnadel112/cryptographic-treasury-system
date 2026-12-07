@@ -2,6 +2,7 @@ import json
 import time
 
 import pytest
+from dashboard.evaluation import attack_result
 
 from dashboard.attack_views import observations, raw_log, attempt_history, severity
 from dashboard.laboratory import submit
@@ -9,6 +10,22 @@ from treasury.attack_catalog import validate_threshold
 from treasury.attack_lab import AttackLab
 from treasury.config import G, P
 from treasury.opening import make_decryption_share, verify_decryption_share
+
+
+@pytest.mark.parametrize("scenario", ["A1", "A5", "A7", "A3"])
+def test_reference_cards_require_verified_execution(scenario):
+    for status in ("Not executed", "Queued", "Running", "Failed", "Cancelled", "Timed out"):
+        for mode in ("weak", "secure"):
+            headline, details = attack_result(scenario, mode, {"status": status})
+            assert headline == status
+            assert "Attack successful" not in " ".join(details)
+            assert "Attack blocked" not in " ".join(details)
+
+
+def test_a3_card_does_not_claim_failed_guesses_prove_security():
+    headline, details = attack_result("A3", "secure", {"status": "Verified", "result": {"secure_rejected_attempts": 8}})
+    assert headline == "No successful guess observed"
+    assert any("not a proof" in line for line in details)
 
 
 def test_public_proof_audit_matches_real_checks():
@@ -125,7 +142,7 @@ def test_attack_views_render_unexecuted_and_failed_without_invented_results(tmp_
     state = dict(active=False, runs={}, message="Not executed")
     atomic_json(attack_root / "status.json", state)
     app = AppTest.from_file(str(BASE / "dashboard" / "hub.py"), default_timeout=30).run()
-    app.radio(key="hub_page").set_value("Live Attack Laboratory").run()
+    app.button(key="nav_Live Attacks").click().run()
     for scenario in ("A1", "A5", "A7", "A3"):
         app.selectbox(key="attack_scenario").set_value(scenario).run()
         assert not app.exception
@@ -135,6 +152,6 @@ def test_attack_views_render_unexecuted_and_failed_without_invented_results(tmp_
         app.run()
         assert not app.exception
         assert any("Unverified" in item.value for item in app.error)
-    app.radio(key="hub_page").set_value("Evaluation Controls").run()
+    app.button(key="nav_Founder Setup").click().run()
     assert not app.exception
-    assert next(b for b in app.button if b.label == "Create fresh setup and demonstrate threshold").disabled
+    assert next(b for b in app.button if b.label == "Initialize fresh treasury").disabled

@@ -1,10 +1,14 @@
-# Live Attack Laboratory and presenter guide
+# Live attacks and real evidence
 
-From the repository root on Windows, run `start_demo.cmd` (PowerShell: `.\start_demo.cmd`). Open http://127.0.0.1:8500 and select **Live Attack Laboratory**. The existing startup launches the server, hub, five member processes and the laboratory supervisor. Python must be installed; first startup downloads the pinned dashboard dependencies.
+Choose Live Attacks, then A1, A5, A7 or A3. One primary **Run Both and Compare** button starts the existing isolated CLI runner. Side-by-side panels show actual status and a short measured outcome. Nothing is marked observed before execution.
+
+Expand **Run options** to enable real loopback capture or pause display refresh. **Technical verification** contains the existing diagrams, proof equations, public operands, source references and A3 statistics. **Actual logs, timeline and downloads** contains role tabs and exports. **Additional controls** retains individual weak/secure runs and reset. Stop is visible while a run is active.
+
+Network Traffic retains plaintext/encryption and replay comparisons. Evidence separates current-session runs from historical integration evidence. Downloads contain real files only; unavailable or unverified captures remain labeled.
 
 ## Evaluation flow
 
-Use **Overview** or **Member Workspaces** to open M1â€“M5. **Guided Demonstration** provides the 15-minute sequence and actual operation identifiers. Member tabs publish an explicit public projection after their own authenticated overview requests: operation IDs, state, ballot counts, verified contributor names and aggregate totals. The hub does not log in, vote, contribute, retrieve a vault, read `application.json`, or read any private owner directory. Reports are labelled stale after 20 seconds and are presentation aids, not independently authenticated hub observations.
+Use **Member Workspaces** to open M1-M5. The three **Project Milestones** pages provide numbered steps and actual operation identifiers. Member tabs publish public observations after authenticated overview requests. The hub never logs in or reads private owner files; reports older than 20 seconds are marked stale.
 
 1. M1 logs in interactively; M2 selects non-interactive Schnorr. Show their signed requests in Activity.
 2. M1 requests one vault opening. M1 and M3 contribute to that same ID: two remain insufficient. M5 contributes third; retrieve and download the file from a member workspace.
@@ -26,8 +30,8 @@ Use **Overview** or **Member Workspaces** to open M1â€“M5. **Guided Demonst
 
 ## Controls and observations
 
-- **Run weak**, **Run secure**, or **Run both and compare** submits a fixed approved request to the supervisor. Both creates two fresh runtimes; no identities or results are reused between modes.
-- **Stop demonstration** requests cancellation, including during setup or a member call. The controller terminates and waits for its owned processes. The second mode is cancelled if it has not started.
+- **Run weak**, **Run secure**, or **Run Both and Compare** submits a fixed approved request to the supervisor. Both creates two fresh runtimes; no identities or results are reused between modes.
+- **Stop** requests cancellation, including during setup or a member call. The controller terminates and waits for its owned processes. The second mode is cancelled if it has not started.
 - **Reset laboratory** is available after cleanup. It clears the current result view, preserving evidence on disk and all normal treasury data. A supervisor restart also starts a new view; prior run folders remain available locally.
 - A running job has a 240-second deadline per mode, a 20 MB process-output ceiling, and bounded log/timeline views. Another browser tab or Streamlit rerun cannot launch a duplicate job. A cross-process lease reserves the laboratory port pair during setup and execution.
 - **Not executed** means there is no observation. **Verified** means the real runner's checks and parsed result contract passed. A verified weak panel labels the measured weak-mode result; green indicates the expected protection. **Failed**, **Timed out**, and **Cancelled** are explicitly unverified.
@@ -108,7 +112,7 @@ A3 counts completed attempt records from the owning M3 process. Challenge sizes 
 
 ## Fresh threshold setup
 
-Evaluation Controls requires explicit confirmation before submitting a `threshold` request. Integers must satisfy `1 <= t <= n <= 8`; booleans, remote targets and additional request fields are rejected. A new `threshold-secure-<random>` directory uses the same process/port lease, cancellation and deadline as attacks. It calls the original `Demo.setup()` and `Demo.vault()`. Each member authenticates using its own owner CLI and files. The controller sees public responses, and compares the demonstration input and recovered output bytes; it never reads private owner files.
+M2 / Examiner challenge requires explicit confirmation before submitting a `threshold` request. Integers must satisfy `1 <= t <= n <= 8`; booleans, remote targets and additional request fields are rejected. A new `threshold-secure-<random>` directory uses the same process/port lease, cancellation and deadline as attacks. It calls the original `Demo.setup()` and `Demo.vault()`. Each member authenticates using its own owner CLI and files. The controller sees public responses, and compares the demonstration input and recovered output bytes; it never reads private owner files.
 
 Use 2-of-4 and 4-of-5 during examiner questions. Observe collecting states before the last contribution, then opened and verified recovery. The default 3-of-5 checks both original quorums. At t=1 there is no preceding contribution state to display. The normal five-member workspace is preserved. To reset that normal workspace for the full assessment, stop its supervisor and launch `start_demo.cmd --run-dir runtime/evaluation-new` with a new directory as documented above; this UI does not delete existing keys or evidence.
 

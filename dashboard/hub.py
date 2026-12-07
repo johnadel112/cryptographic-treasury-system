@@ -1,339 +1,433 @@
-"""Central public demonstration hub. Never authenticates as a member."""
+"""Evaluator hub: public observations and fixed supervisor requests only."""
 import json
 import os
 from pathlib import Path
 import sys
-from datetime import datetime, timezone
+
 BASE = Path(__file__).resolve().parents[1]
 if str(BASE) not in sys.path:
     sys.path.insert(0, str(BASE))
 import streamlit as st
-from dashboard.laboratory import (read_status, submit, run_root, LogTail, events,
-                                  export_evidence, progress_reports)
-from treasury.attack_catalog import SCENARIOS, ROLES
+from dashboard.laboratory import read_status, submit, run_root, LogTail, export_evidence, progress_reports
 from dashboard.attack_views import observations, render, terminals, comparison
+from dashboard.evaluation import NAVIGATION, MILESTONES, ATTACK_PRESENTATION, attack_result, supervisor, request_setup, outcome
+from treasury.attack_catalog import SCENARIOS
 
-st.set_page_config(page_title="Treasury | Five-member dashboard", page_icon="T", layout="wide")
+st.set_page_config(page_title="Treasury | Evaluation", page_icon="T", layout="wide")
 st.markdown("""<style>
-.block-container{max-width:1280px;padding-top:1.5rem;padding-bottom:2rem;}
-h1,h2,h3{letter-spacing:-.025em;}
-[data-testid="stSidebar"]{background:#111e32;}
-[data-testid="stSidebar"] *{color:#e2e8f0;}
-[data-testid="stMetric"]{border:1px solid #334155;border-radius:8px;padding:12px;}
-[data-testid="stCode"]{max-height:390px;overflow:auto;}
+.block-container{max-width:1150px;padding-top:2rem;}
+[data-testid="stSidebar"]{background:#10243a;}
+[data-testid="stSidebar"] button{width:100%;text-align:left;}
+[data-testid="stCode"]{max-height:350px;overflow:auto;}
+h1,h2,h3{letter-spacing:-.02em;}
+.st-key-attack_surface{background:#101c2c;border-radius:18px;}
+.st-key-attack_surface [data-testid="stVerticalBlockBorderWrapper"]{border-radius:12px;}
+.st-key-compare_A1 button,.st-key-compare_A5 button,.st-key-compare_A7 button,.st-key-compare_A3 button{background:#12334a;color:#7dd3fc;border:1px solid #16415c;min-height:48px;font-weight:600;}
+.st-key-attack_surface hr{margin:.65rem 0;}
 </style>""", unsafe_allow_html=True)
-root_value = os.environ.get("TREASURY_LAB_ROOT")
-if not root_value:
-    st.error("Start the complete system with start_demo.cmd.")
+if not os.environ.get("TREASURY_LAB_ROOT"):
+    st.error("Start the system with start_demo.cmd.")
     st.stop()
-root = Path(root_value)
+root = Path(os.environ["TREASURY_LAB_ROOT"])
 attack_root = root / "attack-lab"
+
+
+def go(page):
+    st.session_state.hub_page = page
+
+
 with st.sidebar:
-    st.markdown("## TREASURY LAB")
-    st.caption("ICS505 / LOCAL EVALUATION")
-    page = st.radio("Navigation", ["Overview", "Member Workspaces", "Guided Demonstration",
-        "Live Attack Laboratory", "Recorded Evidence", "Evaluation Controls"], key="hub_page")
-    st.divider()
-    st.caption("Five independent owners. One secure treasury. Isolated educational attacks.")
-st.caption("CRYPTOGRAPHIC TREASURY / " + page.upper())
-
-def request_launch(name):
-    if name not in ("M1", "M2", "M3", "M4", "M5"):
-        raise ValueError("invalid member")
-    (root / "control" / ("launch-" + name)).touch()
-
-
-@st.fragment(run_every=2)
-def cards():
-    try:
-        status = json.loads((root / "lab.json").read_text("utf-8"))
-        fresh = (datetime.now(timezone.utc) - datetime.fromisoformat(status["updated"])).total_seconds() < 8
-    except (OSError, ValueError, KeyError):
-        st.warning("Waiting for the demonstration launcher. Keep its terminal running.")
-        return
-    if not fresh:
-        st.warning("The launcher is not responding. Restart start_demo.cmd; the existing runtime is preserved.")
-    if not status["server_running"]:
-        st.error("Treasury server is stopped. Restart the lab from its terminal.")
-    st.caption(f"Shared treasury: 127.0.0.1:{status['server_port']} | 3 valid contributions required | Workspace availability refreshes every 2 seconds")
-    columns = st.columns(5)
-    for column, member in zip(columns, status["members"]):
-        name = member["name"]
-        with column, st.container(border=True):
-            st.subheader(name)
-            running = fresh and member["running"]
-            ready = running and member["ready"]
-            st.caption("Running" if ready else "Starting..." if running else "Stopped / unavailable")
-            st.write(f"Port {member['port']}")
-            st.link_button(f"Open {name}", f"http://127.0.0.1:{member['port']}", disabled=not ready, type="primary", width="stretch")
-            if st.button(f"Launch {name}", disabled=running or not fresh, width="stretch"):
-                request_launch(name)
-                st.info("Launch requested. The Open button will become available shortly.")
-    if st.button("Launch all stopped workspaces", disabled=not fresh):
-        for member in status["members"]:
-            if not member["running"]:
-                request_launch(member["name"])
-        st.success("Requested. Running workspaces are kept unchanged.")
-
+    st.title("Treasury")
+    st.caption("15-minute evaluation")
+    for group, pages in NAVIGATION.items():
+        st.caption(group)
+        for label in pages:
+            st.button(label, key="nav_" + label, on_click=go, args=(label,),
+                      type="primary" if st.session_state.get("hub_page", "Home") == label else "secondary")
+page = st.session_state.get("hub_page", "Home")
 
 
 def control(action, scenario=None, mode=None):
     try:
+        state = supervisor(root)
+        if not state["fresh"] or state.get("replacing"):
+            raise ValueError("Wait for the treasury supervisor to become ready.")
         submit(attack_root, action, scenario, mode, st.session_state.get("capture_live", False))
-        st.session_state.control_notice = "Request submitted. Waiting for supervisor."
+        st.session_state.notice = "Request submitted. Waiting for the supervisor."
     except (OSError, ValueError) as exc:
-        st.session_state.control_notice = str(exc)
+        st.session_state.notice = str(exc)
+
+
+def workspace_links(names=("M1", "M2", "M3", "M4", "M5")):
+    state = supervisor(root)
+    members = {m["name"]: m for m in state.get("members", [])}
+    for column, name in zip(st.columns(len(names)), names):
+        member = members.get(name, {})
+        column.link_button("Open " + name, f"http://127.0.0.1:{member.get('port', 8500 + int(name[1:]))}",
+                           disabled=not (state["fresh"] and member.get("ready") and not state.get("replacing")), width="stretch")
+
+
+@st.fragment(run_every=2)
+def workspaces():
+    state = supervisor(root)
+    reports = {r["member"]: r for r in progress_reports(root)}
+    if not state["fresh"]:
+        st.warning("Supervisor unavailable. Start start_demo.cmd to reconnect the workspaces.")
+    for member in state.get("members", []):
+        name = member["name"]
+        with st.container(border=True):
+            a, b, c = st.columns([1, 3, 1])
+            a.subheader(name)
+            report = reports.get(name)
+            if report and not report["stale"]:
+                b.write("Authenticated / " + report["login"] + " Schnorr")
+            else:
+                b.write("Open this workspace to verify authentication." if member["ready"] else "Workspace unavailable")
+            c.link_button("Open " + name, f"http://127.0.0.1:{member['port']}", disabled=not (state["fresh"] and member["ready"] and not state.get("replacing")))
+            if not member["running"]:
+                if st.button("Launch " + name, disabled=not state["fresh"] or state.get("replacing", False)):
+                    (root / "control" / ("launch-" + name)).touch()
+    st.caption("Five separate processes and identities. Each member authenticates and submits its own actions.")
 
 
 def prepare_export(run_id):
     try:
         st.session_state.evidence_download = (run_id, export_evidence(attack_root, run_id))
     except (OSError, ValueError) as exc:
-        st.session_state.control_notice = str(exc)
+        st.warning(str(exc))
 
 
-def presenter():
-    st.title("Present the real protocol.")
-    st.write("Use the member tabs for every login, ballot and contribution. This guide only reads public progress reports published by those tabs.")
-    stage = st.selectbox("Evaluation segment", ["1 / Channel and login / 2 min", "2 / Threshold vault / 3 min",
-        "3 / Private vote / 3 min", "4 / A1 and A5 / 4 min", "5 / Bonus and questions / 3 min"])
-    instructions = {
-        "1": "Open M1: select Interactive Schnorr and Connect / refresh. Open M2: select Non-interactive Schnorr and Connect / refresh. Show Activity: each overview is a signed request. Use the transport laboratory and its capture to explain ECDH, HKDF and ciphertext after the handshake.",
-        "2": "In M1 / Vault, request ONE opening. Copy its operation ID below. M1 and M3 select that ID and contribute independently: two contributions must remain collecting. M5 contributes third. In M1 retrieve and download the recovered file. Repeat with M2, M4, M5 if asked.",
-        "3": "In M1 / Voting, create one spending request. All five owners select that SAME vote ID and submit their own encrypted ballots. After all five, three members contribute proofs. Show the aggregate total and decision; individual choices remain private.",
-        "4": "Open Live Attack Laboratory. Run A1 both: explain the disabled handshake signatures, show Mallory disclosure and signed-request rejection, then secure handshake rejection. Run A5 both: show failed recovery, rejection of M3, and recovery with M4. Export matching logs and captures.",
-        "5": "Select A7 or A3 as the bonus. Explain A7's deliberately weak carrier in both modes, or repeat A3 to report actual attempt counts. Keep Wireshark ready for Follow TCP Stream and examiner questions."
-    }
-    st.info(instructions[stage[0]])
-    cards()
-    @st.fragment(run_every=3)
-    def public_progress():
-        reports = progress_reports(root)
-        st.subheader("Member-reported operation progress")
-        st.caption("Presentation aid, not an independently authenticated hub connection. Reports older than 20 seconds are marked stale. Open member tabs to update them.")
-        if not reports:
-            st.info("No member has published a snapshot yet.")
-            return
-        st.dataframe([{"Member": r["member"], "Last login": r["login"], "Updated": r["updated"],
-                       "Status": "Stale" if r["stale"] else "Recent"} for r in reports], hide_index=True)
-        newest = max(reports, key=lambda r: r["updated"])
-        if newest["stale"]:
-            st.warning("Latest operation report is stale; verify in a member workspace.")
-        operations = newest["operations"]
-        if not operations:
-            st.info("No operations in the latest member snapshot. Create one in M1.")
-        for op in reversed(operations[-5:]):
-            with st.container(border=True):
-                st.code(op["id"], language="text")
-                st.write(f"{op['kind'].capitalize()} / {op['state']} / {op['contribution_count']} of 3 contributions")
-                st.write("Verified contributors: " + (", ".join(op["contributors"]) or "None yet"))
-                if op["kind"] == "vote":
-                    st.write(f"Encrypted ballots: {op['ballot_count']} / 5")
-                if op["state"] == "opened":
-                    st.success("Next: retrieve the recovered file in a member workspace.")
-                elif op["state"] == "finalized":
-                    st.success(f"Aggregate yes count: {op['total']}; approved: {op['approved']}")
-                elif op["state"] == "voting":
-                    st.info("Next: remaining members submit encrypted ballots for this same ID.")
-                elif op["state"] == "collecting":
-                    st.info(f"Next: {3-op['contribution_count']} more independent valid contribution(s) for this ID.")
-    public_progress()
+def downloads(record, prefix):
+    run_id = record.get("id")
+    if not run_id or not record.get("finished"):
+        st.caption("Downloads become available after execution and cleanup.")
+        return
+    st.button("Prepare evidence export", key=prefix + run_id, on_click=prepare_export, args=(run_id,))
+    saved = st.session_state.get("evidence_download")
+    if saved and saved[0] == run_id:
+        st.download_button("Download measured evidence", saved[1], file_name=run_id + ".zip", key=prefix + "zip" + run_id)
+    packet = run_root(attack_root, run_id) / "traffic.pcapng"
+    if packet.is_file() and not packet.is_symlink() and packet.stat().st_size <= 20_000_000:
+        st.download_button("Download actual packet capture", packet.read_bytes(), file_name=run_id + ".pcapng", key=prefix + "pcap" + run_id)
+    st.caption("Capture: " + record.get("capture", {}).get("status", "Not requested"))
 
 
-def laboratory():
-    st.title("Live Attack Laboratory")
-    st.write("Run the existing local demonstrations with fresh identities. Expected outcomes below are explanations; observed panels fill only after execution.")
-    scenario = st.selectbox("Scenario", list(SCENARIOS), format_func=lambda k: f"{k} / {SCENARIOS[k]['name']}", key="attack_scenario")
+def attack_panel(scenario):
     spec = SCENARIOS[scenario]
-    st.caption(f"Milestone {spec['milestone']} | {spec['classification']} | {spec['property']}")
+    presentation = ATTACK_PRESENTATION.get(scenario)
+    if presentation:
+        st.subheader(presentation["title"])
+        st.caption("Live execution using the original cryptographic programs")
+        st.write("**Objective:** " + presentation["objective"])
+    else:
+        st.write("**Objective:** " + spec["property"])
     if scenario == "A7":
-        st.warning("Both A7 modes use an unsigned-handshake carrier. The secure comparison enables ballot signatures; it is not a fully secure channel run.")
-    with st.expander("Explain the security property and expected outcomes", expanded=True):
-        a, b = st.columns(2)
-        a.markdown("**Expected weak outcome**")
-        a.write(spec["weak"])
-        b.markdown("**Expected secure outcome**")
-        b.write(spec["secure"])
-        st.caption("Disabled control: " + spec["weakness"])
-        st.write(spec["protection"])
-        st.write(spec["math"])
-        st.code(spec["source"], language="text")
-    st.checkbox("Capture loopback traffic with detected tshark", key="capture_live")
-
-    auto = st.toggle("Refresh live observations", value=True)
+        st.warning("Both A7 modes use an unsigned-handshake carrier to isolate ballot signatures. The signed-ballot result is not a fully secure channel run.")
+    auto = st.session_state.get("refresh_attacks", True)
     @st.fragment(run_every=1 if auto else None)
     def execution():
         state = read_status(attack_root)
-        cap = state.get("capture_capability", {})
-        if cap.get("available"):
-            st.caption("Capture adapter: " + cap["description"])
-        else:
-            st.caption("Packet capture unavailable: " + cap.get("reason", "waiting for supervisor") + ". Cryptographic runs remain available.")
-        try:
-            supervisor = json.loads((root / "lab.json").read_text("utf-8"))
-            fresh = (datetime.now(timezone.utc) - datetime.fromisoformat(supervisor["updated"])).total_seconds() < 8
-        except (OSError, ValueError, KeyError):
-            fresh = False
+        host = supervisor(root)
         pending = (attack_root / "request.json").exists()
-        busy = state["active"] or pending or not fresh
-        a, b, c, d, e = st.columns([1, 1, 1.5, 1, 1])
-        a.button("Run weak", disabled=busy or scenario == "replay", on_click=control, args=("run", scenario, "weak"), width="stretch")
-        b.button("Run secure", disabled=busy, on_click=control, args=("run", scenario, "secure"), width="stretch")
-        c.button("Run both and compare", disabled=busy or scenario == "replay", on_click=control, args=("run", scenario, "both"), type="primary", width="stretch")
-        d.button("Stop demonstration", disabled=not state["active"] or pending, on_click=control, args=("stop",), width="stretch")
-        e.button("Reset laboratory", disabled=busy, on_click=control, args=("reset",), width="stretch")
-        if not fresh:
-            st.error("Supervisor unavailable. Restart start_demo.cmd; no new execution is submitted.")
-        st.caption(st.session_state.pop("control_notice", state["message"]))
+        busy = state["active"] or pending or not host["fresh"] or host.get("replacing", False)
+        st.button("Run Both and Compare" if scenario != "replay" else "Test replay rejection", type="primary", disabled=busy,
+                  width="stretch", key="compare_" + scenario, on_click=control,
+                  args=("run", scenario, "both" if scenario != "replay" else "secure"))
+        if state["active"]:
+            st.button("Stop", on_click=control, args=("stop",), disabled=pending)
+        if not host["fresh"]:
+            st.error("Supervisor unavailable. Restart start_demo.cmd before running a test.")
+        notice = st.session_state.pop("notice", None)
+        if notice:
+            st.caption(notice)
         runs = state["runs"].get(scenario, {})
-        for column, mode in zip(st.columns(2), ("weak", "secure")):
+        modes = ("secure",) if scenario == "replay" else ("weak", "secure")
+        for column, mode in zip(st.columns(len(modes)), modes):
+            record = runs.get(mode, {})
             with column, st.container(border=True):
-                st.subheader("Weak mode" if mode == "weak" else "Secure comparison")
-                st.caption(spec["weakness"] if mode == "weak" else spec["protection"])
-                record = runs.get(mode, {})
+                st.markdown("**Weak version**" if mode == "weak" else "**Secure version**")
+                st.caption(presentation[mode] if presentation else spec["weakness"] if mode == "weak" else spec["protection"])
                 status = record.get("status", "Not executed")
-                st.write("**Observed status: " + status + "**")
-                if record.get("id"):
-                    st.caption("Run " + record["id"])
-                    elapsed = record.get("elapsed", 0)
-                    if status == "Running":
-                        elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(record["started"])).total_seconds()
-                    st.metric("Elapsed", f"{elapsed:.1f} s")
+                headline, details = attack_result(scenario, mode, record)
                 if status == "Verified":
-                    if mode == "weak":
-                        st.warning("Measured weak-mode result verified against the scenario contract.")
-                    else:
-                        st.success("Expected protection observed in the executed scenario.")
-                    st.json(record["result"])
+                    st.markdown(f":red[**{headline}**]" if mode == "weak" else f":green[**{headline}**]")
                 elif status in ("Failed", "Cancelled", "Timed out"):
                     st.error("Unverified: " + record.get("error", "No result"))
-                elif status == "Running":
-                    st.info("Executing independent CLI processes...")
+                else:
+                    st.markdown("**" + headline + "**")
+                st.divider()
+                for line in details:
+                    st.write(line)
+                if record.get("finished"):
+                    st.caption(f"Measured duration: {record['elapsed']:.1f} seconds")
+        st.markdown("**Conclusion**")
+        if presentation and all(runs.get(mode, {}).get("status") == "Verified" for mode in modes):
+            st.write(presentation["conclusion"])
+        elif presentation:
+            st.write("Run both versions to compare actual outcomes. A conclusion will appear when both executions are verified.")
+        else:
+            st.write("Inspect the verified results and matching evidence below.")
+        with st.expander(presentation["evidence"] if presentation else "Actual execution observations"):
+            for mode in modes:
+                record = runs.get(mode, {})
                 model = observations(attack_root, record)
-                render(st, scenario, mode, record, model)
-                if record.get("id"):
-                    measured = model.get("events", [])
-                    actions = [v for v in measured if v["stage"] == "Member action returned" and v.get("result")]
-                    if actions:
-                        last = actions[-1]
-                        st.caption(f"Latest returned action: {last['member']} / {last['action']}")
-                        st.json(last["result"], expanded=True)
-                    capture = record.get("capture", {})
-                    st.caption("Packet capture: " + capture.get("status", "Not started"))
-                    if capture.get("reason"):
-                        st.caption(capture["reason"])
-                    if capture.get("bytes"):
-                        st.caption(f"{capture['bytes']} bytes / {capture['tcp_streams']} TCP streams / {capture['reassembled_frames']} frames")
-                    if status not in ("Running", "Queued") and record.get("finished"):
-                        packet_path = run_root(attack_root, record["id"]) / "traffic.pcapng"
-                        if packet_path.is_file() and not packet_path.is_symlink() and packet_path.stat().st_size <= 20_000_000:
-                            st.download_button("Download actual packet capture", packet_path.read_bytes(), file_name=record["id"] + ".pcapng", key="pcap_" + record["id"])
-                        st.button("Prepare evidence export", key="export_"+record["id"], on_click=prepare_export, args=(record["id"],))
-                        download = st.session_state.get("evidence_download")
-                        if download and download[0] == record["id"]:
-                            st.download_button("Download measured evidence", download[1], file_name=record["id"]+".zip", key="download_"+record["id"], mime="application/zip")
-        comparison(st, scenario, runs, attack_root)
-        available = {v["id"]: v for v in runs.values() if v.get("id")}
-        if available:
-            selected = st.selectbox("Execution to inspect", list(available), key="inspect_"+scenario)
-            inspected = observations(attack_root, available[selected])
-            terminals(st, attack_root, selected, inspected)
-            with st.expander("Measured execution timeline", expanded=True):
-                st.caption("Actual process and result events. Authentication checks appear in the matching member/server logs; they are not inferred from a diagram.")
-                measured = inspected.get("events", [])
-                stages = st.multiselect("Timeline event filter", sorted({v["stage"] for v in measured}), key="timeline_" + selected)
-                if stages:
-                    measured = [v for v in measured if v["stage"] in stages]
-                st.dataframe([{"Time": v["time"], "Event": v["stage"],
-                    "Details": json.dumps({k: val for k, val in v.items() if k not in ("time", "stage")})} for v in measured], hide_index=True, height=260)
-        with st.expander("Wireshark and manual capture"):
-            st.write("Select the loopback adapter. Start capture before Run. Live lab capture filter:")
-            st.code("tcp port 15050 or tcp port 16000", language="text")
-            st.write("Display filter:")
+                st.markdown("**" + mode.capitalize() + " version**")
+                if not record.get("id"):
+                    st.caption("Not executed. No observed data available.")
+                    continue
+                st.caption("Run " + record["id"])
+                if scenario == "A1":
+                    intercepted = [line for line in model["logs"].get("mallory", "").splitlines() if "A1 PLAINTEXT" in line]
+                    st.code("\n".join(intercepted[-40:]) or "No intercepted application data observed in this execution.", language="text")
+                elif scenario == "A3":
+                    if model["attempts"]:
+                        st.dataframe(model["attempts"], hide_index=True)
+                    else:
+                        st.caption("No completed attempts observed.")
+                else:
+                    st.dataframe(model["actions"], hide_index=True)
+                if model["transcript"]:
+                    with st.expander(mode.capitalize() + " public transcript"):
+                        st.dataframe(model["transcript"], hide_index=True)
+            comparison(st, scenario, runs, attack_root)
+        with st.expander("Cryptographic equations"):
+            st.write(spec["math"])
+            for column, mode in zip(st.columns(len(modes)), modes):
+                with column:
+                    st.caption(mode.capitalize() + " version")
+                    record = runs.get(mode, {})
+                    render(st, scenario, mode, record, observations(attack_root, record))
+        available = {r["id"]: r for r in runs.values() if r.get("id")}
+        with st.expander("Client, server and attacker logs"):
+            if available:
+                selected = st.selectbox("Execution to inspect", list(available), key="inspect_" + scenario)
+                model = observations(attack_root, available[selected])
+                terminals(st, attack_root, selected, model)
+                with st.expander("Measured execution timeline"):
+                    st.dataframe(model.get("events", []), hide_index=True)
+            else:
+                st.caption("Run a comparison to collect genuine role logs.")
+        with st.expander("Wireshark packet captures"):
+            st.caption("Actual files from these executions. Capture must be enabled in Run options before starting.")
+            if available:
+                for mode in modes:
+                    record = runs.get(mode, {})
+                    if record.get("id"):
+                        st.markdown("**" + mode.capitalize() + " version**")
+                        downloads(record, "attack_")
+                        capture = record.get("capture", {})
+                        if capture.get("reason"):
+                            st.caption(capture["reason"])
+            else:
+                st.caption("No current packet captures available.")
             st.code("tcp.port == 15050 || tcp.port == 16000", language="text")
-            st.write("Export contains the actual pcapng when available, with matching role logs, timestamps and measured results. Missing or unverified capture does not imply cryptographic failure. For formal 5050/6000 captures, stop the normal supervisor from its terminal and follow docs/LIVE_ATTACK_LAB.md; never kill an occupied port automatically.")
+        with st.expander("Source-code verification"):
+            st.code(spec["source"], language="text")
+            st.write("Protection: " + spec["protection"])
+            st.caption("Expected weak outcome: " + spec["weak"])
+            st.caption("Expected secure outcome: " + spec["secure"])
+            for mode in modes:
+                record = runs.get(mode, {})
+                if record.get("result"):
+                    st.json(record["result"], expanded=False)
+            for reference in spec["source"].split(";"):
+                relative = reference.strip().split(":", 1)[0]
+                path = BASE / relative
+                if relative.startswith("treasury/") and path.suffix == ".py" and path.resolve().parent == (BASE / "treasury").resolve():
+                    with st.expander(relative):
+                        st.code(path.read_text(encoding="utf-8"), language="python")
     execution()
+    with st.expander("Run options"):
+        st.checkbox("Capture loopback traffic with detected tshark", key="capture_live")
+        st.toggle("Refresh live observations", value=True, key="refresh_attacks")
+        @st.fragment(run_every=1)
+        def extra_controls():
+            state = read_status(attack_root)
+            host = supervisor(root)
+            busy = state["active"] or (attack_root / "request.json").exists() or not host["fresh"] or host.get("replacing", False)
+            a, b, c = st.columns(3)
+            a.button("Run weak", disabled=busy or scenario == "replay", on_click=control, args=("run", scenario, "weak"))
+            b.button("Run secure", disabled=busy, on_click=control, args=("run", scenario, "secure"))
+            c.button("Reset laboratory", disabled=busy, on_click=control, args=("reset",))
+        extra_controls()
 
 
-def historical():
-    st.title("Recorded Evidence")
-    st.info("Historical integration evidence. These files are not results from the current live laboratory.")
-    scenario = st.selectbox("Recorded scenario", ["secure", "plain", "A1", "A5", "A7", "A3", "replay"])
-    folder = BASE / "captures" / "integrated" / scenario
-    try:
-        st.json(json.loads((folder / "result.json").read_text("utf-8")))
-        if (folder / "validation.json").exists():
-            st.json(json.loads((folder / "validation.json").read_text("utf-8")), expanded=False)
-        for capture in folder.glob("*.pcapng"):
-            st.download_button("Download historical capture", capture.read_bytes(), file_name=capture.name)
-        log = folder / "logs" / "server.log"
-        if log.exists():
-            with st.expander("Historical server log"):
-                st.code(LogTail().read(log), language="text")
-    except (OSError, ValueError):
-        st.warning("Historical evidence unavailable; restore captures/integrated.")
+def founder_setup():
+    st.title("Founder Setup")
+    st.write("Create a fresh 3-of-5 treasury, then continue in the five member workspaces.")
+    st.caption("Earlier keys, vaults and evidence are preserved. The five member processes reconnect to the new treasury; reload any open member tabs afterward.")
+    @st.fragment(run_every=1)
+    def setup_controls():
+        state = supervisor(root)
+        setup = state.get("setup", {})
+        generation = state.get("generation")
+        if st.session_state.get("confirmed_generation") != generation:
+            st.session_state.confirm_setup = False
+            st.session_state.confirmed_generation = generation
+        st.write("**Setup status: " + setup.get("status", "Unavailable") + "**")
+        if setup.get("status") == "Ready":
+            st.success("Treasury ready. Next: open M1 and M2 for Secure Channel and Login.")
+        if setup.get("error"):
+            st.error(setup["error"])
+        if setup.get("notice"):
+            st.warning(setup["notice"])
+        confirmed = st.checkbox("I confirm switching all five workspaces to a fresh treasury", key="confirm_setup")
+        if st.button("Initialize fresh treasury", type="primary", disabled=not confirmed or not state["fresh"] or state.get("replacing", False) or (root / "control/setup-request.json").exists() or read_status(attack_root)["active"]):
+            try:
+                request_setup(root, state["generation"], confirmed)
+                st.info("Initialization requested. Watch the actual program progress below.")
+            except (OSError, ValueError, KeyError) as exc:
+                st.error(str(exc))
+        if setup.get("events"):
+            st.dataframe(setup["events"], hide_index=True)
+        workspace_links(("M1", "M2"))
+        with st.expander("Actual setup log"):
+            path = root / "logs" / "setup.log"
+            if path.exists():
+                st.code(LogTail().read(path), language="text")
+            else:
+                st.caption("No setup log available.")
+    setup_controls()
 
 
-if page in ("Overview", "Member Workspaces"):
-    st.title("One treasury. Five independent members.")
-    st.write("Open each member in its own tab. Keys and shares stay with their owners; all five connect to the same secure TCP treasury.")
-    cards()
-    if page == "Overview":
-        st.info("Start here: open M1, M3 and M5. In M1 / Vault request one opening. In each tab select that same operation and contribute. Two contributions stay collecting; the third opens the vault. Then open all five tabs for a private vote.")
-        a, b = st.columns(2)
-        with a, st.container(border=True):
-            st.subheader("Demonstrate the milestones")
-            st.write("Guided Demonstration walks through authenticated logins, one shared vault opening and one private vote. It shows public operation IDs reported by the member workspaces.")
-        with b, st.container(border=True):
-            st.subheader("Test the protections live")
-            st.write("Live Attack Laboratory runs A1, A5 and the supported bonus checks in fresh isolated environments. Compare actual weak and secure results, logs and captures.")
-elif page == "Guided Demonstration":
-    presenter()
-elif page == "Live Attack Laboratory":
-    laboratory()
-elif page == "Recorded Evidence":
-    historical()
-else:
-    st.title("Evaluation Controls")
-    st.subheader("Fresh isolated threshold demonstration")
-    st.write("Create new certificates, owner shares and vault through the original independent CLIs. Each run gets a new directory; existing evidence and the five-member treasury are preserved.")
-    n = st.number_input("Members n", min_value=1, max_value=8, value=5, step=1)
-    t = st.number_input("Threshold t", min_value=1, max_value=int(n), value=min(3, int(n)), step=1)
-    confirmed = st.checkbox("I confirm a fresh isolated setup and authenticated CLI contributions")
-    if st.button("Create fresh setup and demonstrate threshold", disabled=not confirmed):
+@st.fragment(run_every=3)
+def milestone_status(kind):
+    reports = progress_reports(root)
+    st.subheader("Observed now")
+    if not reports:
+        st.info("No member observation yet. Open the member tabs to authenticate and refresh.")
+        return
+    if kind == "M1":
+        st.dataframe([{"Member": r["member"], "Observed authentication": r["login"] + " Schnorr", "Report": "Stale - refresh member tab" if r["stale"] else "Recent"} for r in reports], hide_index=True)
+        st.caption("Reported by independently authenticated member processes. Use Network Traffic for measured transport and replay checks.")
+        return
+    newest = max(reports, key=lambda r: r["updated"])
+    if newest["stale"]:
+        st.warning("This observation is stale. Open a member tab to refresh it.")
+    operations = [o for o in newest["operations"] if o["kind"] == ("vault" if kind == "M2" else "vote")]
+    if not operations:
+        st.info("No opening requested yet." if kind == "M2" else "No vote created yet.")
+        return
+    for op in operations[-3:][::-1]:
+        st.code(op["id"], language="text")
+        st.write(f"{op['state'].capitalize()} / {op['contribution_count']} of 3 accepted contributions")
+        st.caption("Accepted contributors: " + (", ".join(op.get("contributors", [])) or "None yet"))
+        if kind == "M3":
+            st.write(f"Encrypted ballots: {op['ballot_count']} / 5")
+        if op["state"] == "opened":
+            st.success("Vault recovered. Next: retrieve and download the file in a member tab.")
+        elif op["state"] == "finalized":
+            st.success(f"Aggregate yes count: {op['total']}; approved: {op['approved']}")
+        elif op["state"] == "collecting":
+            st.info(f"Next: {max(0, 3-op['contribution_count'])} more members contribute to this operation.")
+        elif op["state"] == "voting":
+            st.info("Next: remaining members submit their encrypted ballots.")
+
+
+def threshold_demo():
+    with st.expander("Examiner challenge: a different threshold"):
+        st.write("This separate CLI demonstration preserves the five browser workspaces.")
+        with st.form("threshold_form"):
+            n = st.number_input("Members n", min_value=1, max_value=8, value=4, step=1, key="threshold_n")
+            t = st.number_input("Threshold t", min_value=1, max_value=8, value=2, step=1, key="threshold_t")
+            confirmed = st.checkbox("Confirm a fresh isolated threshold demonstration")
+            requested = st.form_submit_button("Run threshold demonstration")
+        if requested:
+            try:
+                submit(attack_root, "threshold", n=int(n), t=int(t), confirmed=confirmed)
+                st.info(f"Requested {t}-of-{n}. Results below describe the executed parameters.")
+            except (OSError, ValueError) as exc:
+                st.error(str(exc))
+        @st.fragment(run_every=2)
+        def status():
+            record = read_status(attack_root)["runs"].get("threshold", {}).get("secure", {})
+            st.write("Threshold execution: " + record.get("status", "Not executed"))
+            if record.get("error"):
+                st.error(record["error"])
+            if record.get("result"):
+                r = record["result"]
+                st.success(f"Verified recovery with {r['t']} of {r['n']} members.")
+                st.json(r, expanded=False)
+            if record.get("id"):
+                downloads(record, "threshold_")
+        status()
+
+
+def evidence(historical_only=False):
+    source = st.radio("Evidence source", ["Current session", "Historical evidence"], horizontal=True)
+    if source == "Current session":
+        records = [r for modes in read_status(attack_root)["runs"].values() for r in modes.values() if r.get("id")]
+        if not records:
+            st.info("No current runs. Start a comparison in Live Attacks or Network Traffic.")
+            return
+        selected = st.selectbox("Current execution", range(len(records)), format_func=lambda i: records[i]["id"])
+        r = records[selected]
+        st.write(r["status"])
+        downloads(r, "evidence_")
+        with st.expander("Measured result and capture inspection"):
+            st.json({k: r[k] for k in ("result", "capture", "started", "finished") if k in r})
+    else:
+        st.info("Historical integration evidence. These files are not results from the current live laboratory.")
+        scenario = st.selectbox("Recorded scenario", ["secure", "plain", "A1", "A5", "A7", "A3", "replay"])
+        folder = BASE / "captures" / "integrated" / scenario
         try:
-            submit(attack_root, "threshold", n=int(n), t=int(t), confirmed=confirmed)
-            st.success("Fresh setup requested. The supervisor will execute independent member processes.")
-        except (OSError, ValueError) as exc:
-            st.error(str(exc))
-    @st.fragment(run_every=2)
-    def threshold_status():
-        state = read_status(attack_root)
-        record = state.get("runs", {}).get("threshold", {}).get("secure", {})
-        st.write("Threshold execution: " + record.get("status", "Not executed"))
-        if record.get("error"):
-            st.error(record["error"])
-        model = observations(attack_root, record)
-        render(st, "threshold", "secure", record, model)
-        if record.get("result"):
-            st.json(record["result"])
-        if record.get("id"):
-            st.caption("Isolated runtime: " + record["id"])
-            terminals(st, attack_root, record["id"], model)
-            if record.get("finished"):
-                st.download_button("Download threshold evidence", export_evidence(attack_root, record["id"]), file_name=record["id"] + ".zip")
-        if st.button("Stop threshold demonstration", disabled=not state.get("active")):
-            control("stop")
-    threshold_status()
-    st.subheader("Original terminal workflow")
-    st.code("python -m treasury.demo vault --n 4 --t 2\npython -m treasury.demo vault --n 5 --t 4\npython -m treasury.demo A1\npython -m treasury.demo A5\npython -m treasury.demo A7\npython -m treasury.demo A3", language="text")
-    st.info("Official CLI workflow: server 5050 / Mallory 6000. Stop the normal treasury before those commands. The UI laboratory uses 15050 / 16000 and preserves the normal treasury.")
-    st.code("start_demo.cmd", language="text")
-    st.write("Start one server, the central hub and all five member workspaces. The launcher supervises isolated attacks too. Keep its terminal running.")
-    st.code("start_demo.cmd --stop", language="text")
-    st.write("Stops this supervisor's owned processes, including active attacks; preserves runtime data. Laboratory Reset clears the result view only and never deletes evidence or the normal treasury.")
-    st.caption("Normal runtime: " + str(root))
-    st.caption("Isolated runs: " + str(attack_root / "runs"))
-    st.write("For a fresh examiner setup, stop first and start_demo.cmd --run-dir runtime/evaluation-new. Choose a new directory; preserve existing work.")
-    st.write("Manual tasks: install Wireshark/Npcap if needed, verify loopback capture, rehearse Follow TCP Stream, record each attack, and prepare to explain or change CLI parameters for examiner inputs.")
-    cards()
+            st.json(json.loads((folder / "result.json").read_text("utf-8")), expanded=False)
+            for capture in folder.glob("*.pcapng"):
+                st.download_button("Download historical capture", capture.read_bytes(), file_name=capture.name)
+            with st.expander("Historical logs and capture inspection"):
+                st.code(LogTail().read(folder / "logs" / "server.log"), language="text")
+                if (folder / "validation.json").exists():
+                    st.json(json.loads((folder / "validation.json").read_text("utf-8")))
+        except (OSError, ValueError):
+            st.warning("Historical evidence unavailable.")
+
+
+if page == "Home":
+    st.title("Evaluate the treasury in 15 minutes")
+    state = supervisor(root)
+    st.write("Treasury running" if state["fresh"] and state.get("server_running") else "Supervisor unavailable - start start_demo.cmd")
+    st.markdown("1. **Founder Setup / 2 min:** initialize fresh identities and vault.\n2. **M1 / 2 min:** authenticate M1 and M2.\n3. **M2 / 3 min:** open the vault with three contributions.\n4. **M3 / 3 min:** collect ballots and reveal the aggregate.\n5. **Live Attacks / 5 min:** compare A1 and A5, then show matching evidence.")
+    st.button("Start with Founder Setup", type="primary", on_click=go, args=("Founder Setup",))
+    st.caption("Each page tells you what to do next. Keep member tabs open during the evaluation.")
+elif page == "Founder Setup":
+    founder_setup()
+elif page == "Member Workspaces":
+    st.title("Member Workspaces")
+    st.write("Open each owner in a separate tab. Use the same operation ID when contributing or voting.")
+    workspaces()
+elif page[:2] in MILESTONES:
+    kind = page[:2]
+    spec = MILESTONES[kind]
+    st.title(page)
+    st.write(spec["purpose"])
+    milestone_status(kind)
+    st.subheader("Demonstrate it")
+    st.markdown("\n".join(f"{i}. {step}" for i, step in enumerate(spec["steps"], 1)))
+    workspace_links(("M1", "M2") if kind == "M1" else ("M1", "M3", "M5") if kind == "M2" else ("M1", "M2", "M3", "M4", "M5"))
+    st.caption("Expected: " + spec["expected"])
+    with st.expander("Technical details and verification code"):
+        st.write(spec["technical"])
+        st.code(spec["source"], language="text")
+    if kind == "M2":
+        threshold_demo()
+elif page == "Live Attacks":
+    st.title("Live Attacks")
+    scenario = st.selectbox("Scenario", ["A1", "A5", "A7", "A3"], format_func=lambda k: k + " / " + SCENARIOS[k]["name"], key="attack_scenario")
+    with st.container(border=True, key="attack_surface"):
+        attack_panel(scenario)
+elif page == "Network Traffic":
+    st.title("Network Traffic")
+    st.write("Capture actual localhost traffic, then inspect the matching execution.")
+    task = st.selectbox("Traffic task", ["Capture and inspect", "Compare plaintext and encryption", "Test replay rejection"])
+    if task == "Capture and inspect":
+        evidence()
+        with st.expander("Wireshark: how to capture and inspect"):
+            st.write("In Live Attacks, expand Run options and enable capture before starting. Open the downloaded pcapng in Wireshark and choose Follow TCP Stream.")
+            st.code("tcp.port == 15050 || tcp.port == 16000", language="text")
+            st.write("These are isolated laboratory ports. Original CLI captures use 5050/6000; stop the normal treasury before using those ports.")
+            st.code("tcp.port == 5050 || tcp.port == 6000", language="text")
+    else:
+        attack_panel("transport" if task == "Compare plaintext and encryption" else "replay")
+else:
+    st.title("Evidence")
+    evidence()

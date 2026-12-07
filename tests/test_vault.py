@@ -355,3 +355,19 @@ def test_server_never_reads_member_private_files(setup_root,service_factory,monk
         for name in ["M3","M5"]:
             c=client(setup_root,port,name);r=c.contribute(operation);c.close()
         assert r["result"]["state"]=="opened"
+
+
+def test_setup_time_share_check_ok_and_complaint(env):
+    import json
+    root,port,app=env
+    c=client(root,port)
+    assert c.check_share()=={"ok":True,"share_check":"OK"}
+    c.close()
+    path=root/"M1"/"share.json"
+    share=json.loads(path.read_text())
+    share["share"]=format((int(share["share"],16)+1)%Q,"x")
+    path.write_text(json.dumps(share))
+    c=client(root,port)
+    assert not c.check_share()["ok"]
+    c.close()
+    assert app.store.snapshot()["ledger"][-1]["op"]=="share-complaint"
