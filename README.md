@@ -180,9 +180,69 @@ python -m treasury.member --name M5 --data-dir runtime/live1 --command ballot --
 
 Contribute with M1/M3/M5 using the returned vote operation ID exactly as for a vault opening. Status is available with `--command status --operation OPERATION_ID`. The final tally is three and approval is true; individual plaintext votes never reach the server. Do not reuse an opening's proof in a vote.
 
-## Controlled local attacks
+## Run each attack live (evaluation: four steps, separate terminals)
 
-Explain goal/weakness, show weak failure, then show the check blocking the same action:
+This is how the Overview asks attacks to be shown. Use a fresh setup from [Manual independent processes](#manual-independent-processes) (`runtime/live1` below). Start Wireshark on the loopback adapter with `tcp.port == 5050 || tcp.port == 6000`. Every program writes `runtime/logs/<program>.log`; keep `server.log`, `M1.log` and `mallory.log` open. Long-running programs (server, mallory) each get their own terminal; stop them with Ctrl+C between the weak and secure runs.
+
+Each attack follows the same steps: **1** say Mallory's goal and the weakness, **2** start with `--weak <name>` and run Mallory, **3** show the damage, **4** restart without `--weak`, run Mallory again, and point at the log line and the line of code that stops her.
+
+### A1, unsigned handshake (mandatory)
+
+1. Goal: read M1's login and change its signed request. Weakness: nobody signs the handshake (`--weak unsigned-handshake`).
+2. Weak run:
+   ```sh
+   python -m treasury.server --data-dir runtime/live1 --weak unsigned-handshake
+   python -m treasury.mallory --attack A1 --weak unsigned-handshake --tamper-request
+   python -m treasury.member --name M1 --data-dir runtime/live1 --weak unsigned-handshake --port 6000 --command spend --amount 50 --reason pizza
+   ```
+3. Damage: `mallory.log` shows M1's login (`login_interactive_finish`) and requests in clear; Wireshark shows two TCP connections (M1→6000, Mallory→5050). Her change to the signed request is still caught: `server.log` shows `request signature or sequence verification FAILED` ([application.py:57](treasury/application.py#L57)).
+4. Secure run (Ctrl+C both, then):
+   ```sh
+   python -m treasury.server --data-dir runtime/live1
+   python -m treasury.mallory --attack A1
+   python -m treasury.member --name M1 --data-dir runtime/live1 --port 6000
+   ```
+   `M1.log` shows `hs-server signature verification FAILED`; the check is `verify_signature` in [channel.py:203](treasury/channel.py#L203).
+
+### A5, cheating member (mandatory)
+
+1. Goal: a member breaks the vault opening without being caught. Weakness: decryption shares are sent without proof checks (`--weak no-proof`).
+2. Weak run:
+   ```sh
+   python -m treasury.server --data-dir runtime/live1 --weak no-proof
+   python -m treasury.member --name M1 --data-dir runtime/live1 --command open-vault
+   python -m treasury.member --name M1 --data-dir runtime/live1 --command contribute --operation OPERATION_ID
+   python -m treasury.member --name M2 --data-dir runtime/live1 --command contribute --operation OPERATION_ID
+   python -m treasury.member --name M3 --data-dir runtime/live1 --command contribute --operation OPERATION_ID --cheat A5
+   ```
+   `--cheat A5` works for any member, e.g. `--name M4` if the examiner asks.
+3. Damage: the operation state is `failed`; the vault does not open and `server.log` cannot say who cheated.
+4. Secure run: restart the server without `--weak`, open a new operation, and repeat. M3's contribution is rejected with `decryption proof verification FAILED` ([application.py:176](treasury/application.py#L176)); then M4 contributes instead and the vault opens:
+   ```sh
+   python -m treasury.member --name M4 --data-dir runtime/live1 --command contribute --operation OPERATION_ID --output runtime/recovered.txt
+   ```
+
+### Bonus attack (present ONE: A7 or A3)
+
+**A7, changed ballot.** Goal: change M1's "no" ballot into "yes". Weakness: ballots are not signed (`--weak unsigned-ballots`). Both runs keep the unsigned handshake so that Mallory can reach the ballot; only the ballot signature changes.
+```sh
+python -m treasury.server --data-dir runtime/live1 --weak unsigned-handshake --weak unsigned-ballots
+python -m treasury.member --name M1 --data-dir runtime/live1 --weak unsigned-handshake --weak unsigned-ballots --command spend
+python -m treasury.mallory --attack A7 --weak unsigned-handshake
+python -m treasury.member --name M1 --data-dir runtime/live1 --weak unsigned-handshake --weak unsigned-ballots --port 6000 --command ballot --vote-number N --vote 0
+```
+Then M2–M5 ballot directly (votes 1, 0, 1, 0, same `--weak` flags) and M1, M3, M5 contribute. Damage: the total is 3 instead of 2. Secure run: restart the server with only `--weak unsigned-handshake` (and drop `unsigned-ballots` from the members); M1's changed ballot is rejected with `ballot signature/encoding verification FAILED` ([application.py:206](treasury/application.py#L206)), M1 re-sends directly, and the total is 2.
+
+**A3, short challenge.** Goal: log in as M3 without M3's secret. Weakness: a 4-bit login challenge (`--weak short-challenge`).
+```sh
+python -m treasury.server --data-dir runtime/live1 --weak short-challenge
+python -m treasury.member --name M3 --data-dir runtime/live1 --command a3 --attempts 256
+```
+Damage: `server.log` shows `login M3 OK` after a few guesses. Secure run: restart without `--weak` and use `--attempts 8`; every attempt fails because the challenge is 128 bits.
+
+## Automated attack runs (backup)
+
+Each command runs the weak and secure versions end to end with fresh data; use it to rehearse or as a fallback:
 
 ```sh
 python -m treasury.demo A1
@@ -217,7 +277,7 @@ Linux: use `--interface lo --tshark /usr/bin/tshark`; macOS typically uses `lo0`
 
 ## Source map and security limits
 
-`treasury/`: config/encoding, identities/certificates/channel/framing, login/requests, sharing/opening/vault, voting, application/ledger/client and CLI roles. `src/` is a migration notice only. `tests/` covers every contributor plus actual CLI subprocesses. `scripts/` generates evidence/design PDF. `runtime/` is ignored private state; `docs/` contains guides and the final report.
+`treasury/`: config/encoding, identities/certificates/channel/framing, login/requests, sharing/opening/vault, voting, application/ledger/client and CLI roles. `tests/` covers every contributor plus actual CLI subprocesses. `scripts/` generates evidence/design PDF. `runtime/` is ignored private state; `docs/` contains guides and the final report.
 
 Founder and local filesystem are trusted. Process ownership is an application boundary, not an OS sandbox: separate OS accounts/ACLs are required against hostile same-machine users. Run ONE server per data directory; transactions serialize its threads and atomically replace state, but do not coordinate multiple server processes. Server state contains recovered vault bytes after authorized opening and needs protection. No guarantee of physical zeroization exists for immutable Python integers/bytes. No production hardening, external PKI or denial-of-service guarantees are claimed.
 
