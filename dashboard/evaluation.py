@@ -26,6 +26,42 @@ MILESTONES = {
         technical="ElGamal multiplies encrypted ballots to add their votes. Member signatures protect ballot integrity. Only the aggregate is threshold-decrypted; a bit-validity proof is outside this implementation.", source="treasury/voting.py; treasury/application.py"),
 }
 
+ATTACK_PRESENTATION = {
+    "A1": dict(title="A1 — Man-in-the-Middle Attack",
+        objective="Demonstrate why the Diffie-Hellman handshake must be authenticated.",
+        weak="Unsigned handshake", secure="Authenticated handshake", evidence="Actual intercepted data",
+        conclusion="Authenticating the handshake stopped Mallory's substituted exchange. Signed requests also rejected tampering when the weak channel exposed login traffic."),
+    "A5": dict(title="A5 — Cheating Decryption Contribution",
+        objective="Demonstrate why every partial decryption needs a valid proof.",
+        weak="Decryption proofs disabled", secure="Chaum-Pedersen proofs verified", evidence="Actual contributions and recovery",
+        conclusion="Verifying decryption proofs identified and rejected M3's cheating contribution. Replacing it with M4 recovered the original vault file."),
+    "A7": dict(title="A7 — Encrypted Ballot Modification",
+        objective="Demonstrate why encrypted ballots must be signed.",
+        weak="Unsigned ballots", secure="Signed ballots", evidence="Actual ballot and tally observations",
+        conclusion="Ballot signatures rejected Mallory's ciphertext alteration. The measured total was 3 without signatures and 2 after rejection and legitimate resubmission. Both runs used the deliberately weakened handshake carrier."),
+    "A3": dict(title="A3 — Authentication Challenge Guessing",
+        objective="Compare guessing a short Schnorr challenge with a fresh 128-bit challenge.",
+        weak="4-bit challenges", secure="128-bit challenges", evidence="Actual attempts and run statistics",
+        conclusion="The short challenge allowed authentication in this run. No secure guess succeeded in the measured attempts; a finite failed run does not prove security."),
+}
+
+
+def attack_result(scenario, mode, record):
+    """Presentation of a validated outcome; missing/failed runs never get a verdict."""
+    status = record.get("status", "Not executed")
+    if status != "Verified":
+        return status, [record.get("error") or ("Waiting for actual execution results." if status in ("Running", "Queued") else "No verified result yet.")]
+    result = record["result"]
+    if scenario == "A1":
+        return ("Attack successful", ["Login traffic intercepted", "Signed request modification rejected"]) if mode == "weak" else ("Attack blocked", ["Mallory's handshake rejected", "Interception prevented at the handshake"])
+    if scenario == "A5":
+        return ("Attack successful", ["Cheating contribution accepted", "Vault recovery failed"]) if mode == "weak" else ("Attack blocked", ["M3's invalid proof rejected", "M4 substituted; original vault file recovered"])
+    if scenario == "A7":
+        return ("Attack successful", ["Encrypted ballot alteration accepted", f"Measured aggregate: {result['weak_total']} yes votes"]) if mode == "weak" else ("Attack blocked", ["Altered ballot signature rejected", f"Measured aggregate after resubmission: {result['signed_total']} yes votes"])
+    if scenario == "A3":
+        return ("Attack successful", [f"Authentication accepted after {result['weak_attempts']} attempts", "4-bit challenge guessed"]) if mode == "weak" else ("No successful guess observed", [f"{result['secure_rejected_attempts']} attempts rejected", "Finite attempts are not a proof of security"])
+    return "Execution verified", [outcome(scenario, mode, record)]
+
 
 def supervisor(root):
     try:

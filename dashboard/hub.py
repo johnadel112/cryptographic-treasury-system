@@ -10,7 +10,7 @@ if str(BASE) not in sys.path:
 import streamlit as st
 from dashboard.laboratory import read_status, submit, run_root, LogTail, export_evidence, progress_reports
 from dashboard.attack_views import observations, render, terminals, comparison
-from dashboard.evaluation import NAVIGATION, MILESTONES, supervisor, request_setup, outcome
+from dashboard.evaluation import NAVIGATION, MILESTONES, ATTACK_PRESENTATION, attack_result, supervisor, request_setup, outcome
 from treasury.attack_catalog import SCENARIOS
 
 st.set_page_config(page_title="Treasury | Evaluation", page_icon="T", layout="wide")
@@ -20,6 +20,10 @@ st.markdown("""<style>
 [data-testid="stSidebar"] button{width:100%;text-align:left;}
 [data-testid="stCode"]{max-height:350px;overflow:auto;}
 h1,h2,h3{letter-spacing:-.02em;}
+.st-key-attack_surface{background:#101c2c;border-radius:18px;}
+.st-key-attack_surface [data-testid="stVerticalBlockBorderWrapper"]{border-radius:12px;}
+.st-key-compare_A1 button,.st-key-compare_A5 button,.st-key-compare_A7 button,.st-key-compare_A3 button{background:#12334a;color:#7dd3fc;border:1px solid #16415c;min-height:48px;font-weight:600;}
+.st-key-attack_surface hr{margin:.65rem 0;}
 </style>""", unsafe_allow_html=True)
 if not os.environ.get("TREASURY_LAB_ROOT"):
     st.error("Start the system with start_demo.cmd.")
@@ -110,25 +114,27 @@ def downloads(record, prefix):
 
 def attack_panel(scenario):
     spec = SCENARIOS[scenario]
-    st.write("**Objective:** " + spec["property"] + ". **Disabled protection:** " + spec["weakness"])
+    presentation = ATTACK_PRESENTATION.get(scenario)
+    if presentation:
+        st.subheader(presentation["title"])
+        st.caption("Live execution using the original cryptographic programs")
+        st.write("**Objective:** " + presentation["objective"])
+    else:
+        st.write("**Objective:** " + spec["property"])
     if scenario == "A7":
         st.warning("Both A7 modes use an unsigned-handshake carrier to isolate ballot signatures. The signed-ballot result is not a fully secure channel run.")
-    if scenario == "A3":
-        st.caption("Finite failed attempts do not prove security. Weak runs may also exhaust their attempt budget.")
-    with st.expander("Run options"):
-        st.checkbox("Capture loopback traffic with detected tshark", key="capture_live")
-        auto = st.toggle("Refresh live observations", value=True, key="refresh_attacks")
+    auto = st.session_state.get("refresh_attacks", True)
     @st.fragment(run_every=1 if auto else None)
     def execution():
         state = read_status(attack_root)
         host = supervisor(root)
         pending = (attack_root / "request.json").exists()
         busy = state["active"] or pending or not host["fresh"] or host.get("replacing", False)
-        a, b = st.columns([3, 1])
-        a.button("Run Both and Compare" if scenario != "replay" else "Test replay rejection", type="primary", disabled=busy,
-                 key="compare_" + scenario, on_click=control, args=("run", scenario, "both" if scenario != "replay" else "secure"))
+        st.button("Run Both and Compare" if scenario != "replay" else "Test replay rejection", type="primary", disabled=busy,
+                  width="stretch", key="compare_" + scenario, on_click=control,
+                  args=("run", scenario, "both" if scenario != "replay" else "secure"))
         if state["active"]:
-            b.button("Stop", on_click=control, args=("stop",), disabled=pending)
+            st.button("Stop", on_click=control, args=("stop",), disabled=pending)
         if not host["fresh"]:
             st.error("Supervisor unavailable. Restart start_demo.cmd before running a test.")
         notice = st.session_state.pop("notice", None)
@@ -139,52 +145,111 @@ def attack_panel(scenario):
         for column, mode in zip(st.columns(len(modes)), modes):
             record = runs.get(mode, {})
             with column, st.container(border=True):
-                st.subheader("Weak" if mode == "weak" else "Secure comparison")
+                st.markdown("**Weak version**" if mode == "weak" else "**Secure version**")
+                st.caption(presentation[mode] if presentation else spec["weakness"] if mode == "weak" else spec["protection"])
                 status = record.get("status", "Not executed")
-                st.write("**Observed status: " + status + "**")
+                headline, details = attack_result(scenario, mode, record)
                 if status == "Verified":
-                    (st.warning if mode == "weak" else st.success)(outcome(scenario, mode, record))
+                    st.markdown(f":red[**{headline}**]" if mode == "weak" else f":green[**{headline}**]")
                 elif status in ("Failed", "Cancelled", "Timed out"):
                     st.error("Unverified: " + record.get("error", "No result"))
-                elif status in ("Running", "Queued"):
-                    st.info("Executing independent CLI processes...")
                 else:
-                    st.write("Run the comparison to collect a result.")
+                    st.markdown("**" + headline + "**")
+                st.divider()
+                for line in details:
+                    st.write(line)
                 if record.get("finished"):
                     st.caption(f"Measured duration: {record['elapsed']:.1f} seconds")
-        with st.expander("Expected outcomes and mitigation"):
-            st.write("Expected weak outcome: " + spec["weak"])
-            st.write("Expected secure outcome: " + spec["secure"])
-            st.write("Mitigation: " + spec["protection"])
-        with st.expander("Technical verification: diagrams, equations and source"):
+        st.markdown("**Conclusion**")
+        if presentation and all(runs.get(mode, {}).get("status") == "Verified" for mode in modes):
+            st.write(presentation["conclusion"])
+        elif presentation:
+            st.write("Run both versions to compare actual outcomes. A conclusion will appear when both executions are verified.")
+        else:
+            st.write("Inspect the verified results and matching evidence below.")
+        with st.expander(presentation["evidence"] if presentation else "Actual execution observations"):
+            for mode in modes:
+                record = runs.get(mode, {})
+                model = observations(attack_root, record)
+                st.markdown("**" + mode.capitalize() + " version**")
+                if not record.get("id"):
+                    st.caption("Not executed. No observed data available.")
+                    continue
+                st.caption("Run " + record["id"])
+                if scenario == "A1":
+                    intercepted = [line for line in model["logs"].get("mallory", "").splitlines() if "A1 PLAINTEXT" in line]
+                    st.code("\n".join(intercepted[-40:]) or "No intercepted application data observed in this execution.", language="text")
+                elif scenario == "A3":
+                    if model["attempts"]:
+                        st.dataframe(model["attempts"], hide_index=True)
+                    else:
+                        st.caption("No completed attempts observed.")
+                else:
+                    st.dataframe(model["actions"], hide_index=True)
+                if model["transcript"]:
+                    with st.expander(mode.capitalize() + " public transcript"):
+                        st.dataframe(model["transcript"], hide_index=True)
+            comparison(st, scenario, runs, attack_root)
+        with st.expander("Cryptographic equations"):
             st.write(spec["math"])
-            st.code(spec["source"], language="text")
             for column, mode in zip(st.columns(len(modes)), modes):
                 with column:
-                    st.caption(mode.capitalize())
+                    st.caption(mode.capitalize() + " version")
                     record = runs.get(mode, {})
                     render(st, scenario, mode, record, observations(attack_root, record))
-                    if record.get("result"):
-                        st.json(record["result"], expanded=False)
-            comparison(st, scenario, runs, attack_root)
         available = {r["id"]: r for r in runs.values() if r.get("id")}
-        with st.expander("Actual logs, timeline and downloads"):
+        with st.expander("Client, server and attacker logs"):
             if available:
                 selected = st.selectbox("Execution to inspect", list(available), key="inspect_" + scenario)
-                record = available[selected]
-                model = observations(attack_root, record)
+                model = observations(attack_root, available[selected])
                 terminals(st, attack_root, selected, model)
                 with st.expander("Measured execution timeline"):
                     st.dataframe(model.get("events", []), hide_index=True)
-                downloads(record, "attack_")
             else:
-                st.info("No execution recorded yet.")
-        with st.expander("Additional controls"):
+                st.caption("Run a comparison to collect genuine role logs.")
+        with st.expander("Wireshark packet captures"):
+            st.caption("Actual files from these executions. Capture must be enabled in Run options before starting.")
+            if available:
+                for mode in modes:
+                    record = runs.get(mode, {})
+                    if record.get("id"):
+                        st.markdown("**" + mode.capitalize() + " version**")
+                        downloads(record, "attack_")
+                        capture = record.get("capture", {})
+                        if capture.get("reason"):
+                            st.caption(capture["reason"])
+            else:
+                st.caption("No current packet captures available.")
+            st.code("tcp.port == 15050 || tcp.port == 16000", language="text")
+        with st.expander("Source-code verification"):
+            st.code(spec["source"], language="text")
+            st.write("Protection: " + spec["protection"])
+            st.caption("Expected weak outcome: " + spec["weak"])
+            st.caption("Expected secure outcome: " + spec["secure"])
+            for mode in modes:
+                record = runs.get(mode, {})
+                if record.get("result"):
+                    st.json(record["result"], expanded=False)
+            for reference in spec["source"].split(";"):
+                relative = reference.strip().split(":", 1)[0]
+                path = BASE / relative
+                if relative.startswith("treasury/") and path.suffix == ".py" and path.resolve().parent == (BASE / "treasury").resolve():
+                    with st.expander(relative):
+                        st.code(path.read_text(encoding="utf-8"), language="python")
+    execution()
+    with st.expander("Run options"):
+        st.checkbox("Capture loopback traffic with detected tshark", key="capture_live")
+        st.toggle("Refresh live observations", value=True, key="refresh_attacks")
+        @st.fragment(run_every=1)
+        def extra_controls():
+            state = read_status(attack_root)
+            host = supervisor(root)
+            busy = state["active"] or (attack_root / "request.json").exists() or not host["fresh"] or host.get("replacing", False)
             a, b, c = st.columns(3)
             a.button("Run weak", disabled=busy or scenario == "replay", on_click=control, args=("run", scenario, "weak"))
             b.button("Run secure", disabled=busy, on_click=control, args=("run", scenario, "secure"))
             c.button("Reset laboratory", disabled=busy, on_click=control, args=("reset",))
-    execution()
+        extra_controls()
 
 
 def founder_setup():
@@ -348,7 +413,8 @@ elif page[:2] in MILESTONES:
 elif page == "Live Attacks":
     st.title("Live Attacks")
     scenario = st.selectbox("Scenario", ["A1", "A5", "A7", "A3"], format_func=lambda k: k + " / " + SCENARIOS[k]["name"], key="attack_scenario")
-    attack_panel(scenario)
+    with st.container(border=True, key="attack_surface"):
+        attack_panel(scenario)
 elif page == "Network Traffic":
     st.title("Network Traffic")
     st.write("Capture actual localhost traffic, then inspect the matching execution.")

@@ -18,6 +18,7 @@ sys.path.insert(0, str(BASE))
 from treasury.lab import Lab
 from treasury.vault import VAULT_DEFAULT_CONTENT
 from treasury.attack_catalog import SCENARIOS
+from dashboard.evaluation import attack_result
 
 
 def read_json(path):
@@ -218,15 +219,15 @@ def main():
                         else:
                             raise AssertionError("Browser demonstration timed out")
                         assert all(r["status"] == "Verified" for r in records.values()), records
-                        expect(hub.get_by_text("Observed status: Verified", exact=False)).to_have_count(len(records), timeout=15000)
+                        for mode, record in records.items():
+                            headline, _ = attack_result(scenario, mode, record)
+                            expect(hub.get_by_text(headline, exact=True).first).to_be_visible(timeout=15000)
                         results[scenario] = {m: {k: r[k] for k in ("id", "status", "result", "elapsed", "capture")} for m, r in records.items()}
                         hub.screenshot(path=str(root / ("attack-" + scenario + ".png")), full_page=True)
                         print("Browser verified " + scenario, flush=True)
                         if scenario == "A5":
-                            hub.get_by_text("Actual logs, timeline and downloads", exact=True).click()
-                            hub.get_by_test_id("stSelectbox").filter(has_text="Execution to inspect").get_by_role("combobox").click()
-                            hub.get_by_role("option", name=records["secure"]["id"], exact=True).click()
-                            hub.get_by_role("button", name="Prepare evidence export", exact=True).click()
+                            hub.get_by_text("Wireshark packet captures", exact=True).click()
+                            hub.get_by_role("button", name="Prepare evidence export", exact=True).last.click()
                             with hub.expect_download() as downloaded:
                                 hub.get_by_role("button", name="Download measured evidence", exact=True).click()
                             with zipfile.ZipFile(downloaded.value.path()) as bundle:
@@ -248,13 +249,15 @@ def main():
                     hub.locator('.st-key-compare_A3').wait_for()
                     hub.get_by_role("button", name="Run Both and Compare", exact=True).click()
                     hub.get_by_role("button", name="Stop", exact=True).click(timeout=15000)
-                    hub.get_by_text("Additional controls", exact=True).click()
+                    options = hub.get_by_test_id("stExpander").filter(has=hub.get_by_text("Run options", exact=True))
+                    if not options.locator("details").evaluate("el => el.open"):
+                        hub.get_by_text("Run options", exact=True).click()
                     reset = hub.get_by_role("button", name="Reset laboratory", exact=True)
                     expect(reset).to_be_enabled(timeout=30000)
                     snapshot = read_json(root / "attack-lab/status.json")
                     assert all(r["status"] == "Cancelled" for r in snapshot["runs"]["A3"].values())
                     reset.click()
-                    expect(hub.get_by_text("Observed status: Not executed", exact=False)).to_have_count(2, timeout=15000)
+                    expect(hub.get_by_text("Not executed", exact=True)).to_have_count(2, timeout=15000)
                     assert digest_normal() == before
                     navigate("Evidence")
                     hub.get_by_text("Historical evidence", exact=True).click()
