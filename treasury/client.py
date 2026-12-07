@@ -128,10 +128,8 @@ class TreasuryMemberClient:
         share, i = checked["share"], checked["index"]
         proof = make_decryption_share(share, i, group_int(operation["c1"]), verification_key=trusted_verification_keys(vault)[i])
         if cheat:
-            if self.name != "M3":
-                raise ValueError("A5 controlled cheater must be M3")
             proof["d_i"] = format(int(proof["d_i"], 16) * G % P, "x")
-            self.log.warning("A5 controlled M3 contribution: d_i multiplied by g; original proof retained")
+            self.log.warning("A5 cheating %s: sends d_%d * g instead of d_%d; original proof retained", self.name, i, i)
         return self.request("contribute", {"operation": operation_id, "proof": proof})
 
     def ballot(self, vote_number: int, value: int):
