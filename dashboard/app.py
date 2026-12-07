@@ -212,6 +212,7 @@ def progress(operation):
     c2.metric("Verified contributions", f"{operation['contribution_count']} / {t}")
     st.progress(min(operation["contribution_count"] / t, 1.0), text=f"{t} unique valid contributions required")
     if operation["state"] == "collecting":
+        st.info("Next: wait for the other members." if operation["has_contribution"] else "Next: contribute to this same operation.")
         st.caption("Your contribution has been accepted." if operation["has_contribution"] else "Your share stays in this member process. Only the partial decryption and proof are sent.")
         st.button("Contribute my share", type="primary", disabled=operation["has_contribution"],
                   key=f"contribute_{operation['id']}", on_click=mutate, args=("contribute",),
@@ -219,8 +220,7 @@ def progress(operation):
 
 
 if page == "Vault":
-    with st.container(border=True):
-        st.subheader("Start an opening")
+    with st.expander("Request a new vault opening", expanded=not any(op["kind"] == "vault" for op in st.session_state.snapshot["operations"])):
         st.write("Create ONE opening, then every participant selects that same operation below. Do not create a separate opening for each member.")
         st.button("Request vault opening", type="primary", key="open_vault", on_click=mutate, args=("open-vault",))
 elif page == "Voting":
@@ -244,29 +244,20 @@ def live_workspace():
     snapshot = st.session_state.snapshot
     operations = snapshot["operations"]
     n, t = snapshot["n"], snapshot["t"]
+    st.caption(f"Authenticated as {owner.name} / {service().method} Schnorr")
     st.caption(f"Last verified snapshot: {st.session_state.last_sync} | {owner.name} | {t}-of-{n} threshold | Automatic refresh every 5 seconds" if st.session_state.get("auto_refresh", True) else f"Last verified snapshot: {st.session_state.last_sync} | Automatic refresh paused")
     if page == "Overview":
-        a, b, c, d = st.columns(4)
-        a.metric("Threshold", f"{t} of {n}")
-        b.metric("Open votes", sum(op["kind"] == "vote" and op["state"] in ("voting", "collecting") for op in operations))
-        c.metric("Vaults opened", sum(op["kind"] == "vault" and op["state"] == "opened" for op in operations))
-        d.metric("Accepted requests", snapshot["ledger_total"])
-        st.subheader("Current operations")
-        if operations:
-            rows = [{"Operation": op["id"], "Type": op["kind"].capitalize(), "State": op["state"],
-                     "Ballots": f"{op['ballot_count']}/{n}" if op["kind"] == "vote" else "-",
-                     "Contributions": f"{op['contribution_count']}/{t}"} for op in reversed(operations)]
-            st.dataframe(rows, hide_index=True, width="stretch")
-        else:
-            st.info("A fresh treasury. Request a vault opening or create the first spending vote.")
-        left, right = st.columns(2)
-        with left, st.container(border=True):
-            st.subheader("Threshold vault")
-            st.write(f"Gather {t} verified contributions to recover the encrypted file. No treasury secret is reconstructed.")
-        with right, st.container(border=True):
-            st.subheader("Private spending")
-            st.write(f"All {n} members cast encrypted ballots. At least 3 yes votes approve spending, independently of the decryption threshold.")
-        st.caption(f"Showing the latest {len(operations)} of {snapshot['operation_total']} operations. Counts above reflect this window; accepted requests reflect the full ledger before this refresh.")
+        st.success(f"Authenticated as {owner.name}. Your actions use your own identity.")
+        for kind, title in (("vault", "Vault"), ("vote", "Voting")):
+            latest = next((op for op in reversed(operations) if op["kind"] == kind), None)
+            st.subheader(title)
+            if latest:
+                st.write(f"{latest['state'].capitalize()} / {latest['contribution_count']} of {t} accepted contributions")
+                if kind == "vote":
+                    st.write(f"{latest['ballot_count']} of {n} encrypted ballots")
+            else:
+                st.write("No operation started.")
+        st.info("Next: choose Vault to request or contribute to an opening, or Voting to cast your ballot. Use the same operation ID as the other members.")
         with st.expander("Verified configuration"):
             st.code(snapshot["group"], language="text")
             st.write("Founder-signed setup | P-256 identities and ECDH | AES-256-GCM transport | Schnorr login")
@@ -303,6 +294,7 @@ def live_workspace():
             if operation["state"] == "voting":
                 if operation["has_ballot"]:
                     st.success("Your encrypted ballot has been accepted. Individual choices remain private.")
+                    st.info("Next: wait for the remaining ballots, then contribute to decrypt the aggregate.")
                 else:
                     choice = st.radio("Your private ballot", ["Approve", "Reject"], index=None, horizontal=True, key="ballot_" + operation["id"])
                     st.button("Encrypt and submit ballot", type="primary", on_click=cast_ballot,

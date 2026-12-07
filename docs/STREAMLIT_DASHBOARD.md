@@ -1,12 +1,12 @@
-# Streamlit member dashboard
+# Simplified evaluation interface
 
-## Live laboratory and presenter mode
+The hub now groups nine pages under System, Project Milestones and Security Testing. Guided Demonstration is integrated into each milestone. Evaluation Controls are split between Founder Setup, the M2 threshold form and collapsed attack controls.
 
-Run `start_demo.cmd` and open http://127.0.0.1:8500. The hub includes Overview, Member Workspaces, Guided Demonstration, Live Attack Laboratory, Recorded Evidence and Evaluation Controls. A1, A5, A7, A3, replay and transport demonstrations execute the existing real programs in fresh isolated runtimes on ports 15050/16000. Weak and secure comparisons have independent identities, measured results, live role logs, cancellation, evidence export and optional loopback captures.
+Results appear before explanations. Every milestone shows purpose, live member-reported observations, numbered actions, member links, expected results and collapsed technical details. Missing or stale reports are labeled. The hub does not independently authenticate as a member.
 
-Guided Demonstration shows actual operation IDs and public progress published by independently authenticated member tabs. It never acts as a member or reads private owner files. The normal vault, voting state and five member workspaces remain separate. See [Live Attack Laboratory](LIVE_ATTACK_LAB.md) for controls, the 15-minute presenter flow, original CLI commands, isolation, known limitations and formal assignment captures on 5050/6000.
+The five member workspaces retain their original ports, owners, authentication, signed operations and private files. Overview shows authentication and current vault/vote state. Vault and Voting show the next action and accepted progress; raw cryptographic details remain collapsed. Recovered-file downloads still require the owning authenticated member session.
 
-Live laboratory branch: feature/john-live-attack-lab, based on the merged five-member dashboard. Based on the complete integration branch (PR #6), not the older main implementation. This extension is now explicitly requested; the prior report/design sheet's "Streamlit deferred" statements describe the completed core phase and remain historical. Core protocols and CLI roles are retained.
+Founder Setup changes which preserved runtime the normal member processes use. It runs actual identity/founder programs in a new generation, then restarts server/member processes while keeping the hub open. Reload existing member tabs after setup. The active generation is stored in `active-data.json`; stale observations from other generations are excluded.
 
 ## Run
 
@@ -26,13 +26,13 @@ Use a separate virtual environment for the PDF builder (`requirements-docs.txt`)
 
 | Screen | Real behavior |
 |---|---|
-| Overview | Authenticated snapshot of threshold, recent operations, participation and accepted-request count. No invented balance or security telemetry. |
+| Overview | Authenticated owner status, latest vault/vote progress and the next action. No invented balance or security telemetry. |
 | Vault | Signed opening request, progress to t unique valid contributions, own-share proof submission, and explicit retrieval/download after recovery. Duplicate contribution button disables after server acknowledgement. |
 | Voting | Positive whole-unit amount/reason creates a signed spend. Each fixed owner encrypts one private ballot. All n ballots precede threshold tally; final aggregate yes/no chart and >=3 decision appear only after finalization. |
 | Activity | Last 100 accepted request metadata records and browser-local structured success/rejection events. Proofs, signatures, plaintext ballot choices and shares are omitted. Events can be downloaded as JSON. |
 | Evidence | Repository-recorded A1/A5/A7/A3/replay and secure/plain results, matching server logs, and available real packet captures. Clearly labelled recorded evidence, never claimed to be a live check. |
 
-Live workspace fragments refresh authenticated snapshots every five seconds while the browser session is active. Pause this in the sidebar when desired. Spending forms sit outside the timed fragment, so drafts survive polling; ballot choices require an explicit submit button. Each refresh is itself an authenticated signed request and appears in the next ledger snapshot. The overview displays latest-100 operation counts, labels that window, and exposes full totals separately. Ballots remain encrypted; the form's local choice is never included in action-event exports. The treasury server is not given plaintext ballots.
+Live workspace fragments refresh authenticated snapshots every five seconds while the browser session is active. Pause this in the sidebar when desired. Spending forms sit outside the timed fragment, so drafts survive polling; ballot choices require an explicit submit button. Each refresh is itself an authenticated signed request and appears in the next ledger snapshot. Overview summarizes the latest vault and vote from the authenticated snapshot. Ballots remain encrypted; the form's local choice is never included in action-event exports. The treasury server is not given plaintext ballots.
 
 To demonstrate vault opening: M1 requests opening, M1/M3/M5 open their own workspaces, refresh/select the same operation, then Contribute my share. Before three contributions it remains collecting; afterward Retrieve recovered file authenticates a new status request and offers a download. Repeat using a new opening ID and M2/M4/M5.
 
@@ -62,4 +62,4 @@ Headless Edge against the actual local Streamlit server verified connect, signed
 
 Member vault and aggregate-decryption panels show the full operation ID in a copyable block, individual accepted-contributor indicators, and the authenticated contribution count against t. Voting continues to show encrypted ballot collection and the aggregate tally only; recovered vault files are retrieved through the owning authenticated member before download.
 
-The hub uses the same navy/cyan theme and exposes dedicated live attack diagrams, role terminals and public proof equations. Evaluation Controls runs isolated configurable threshold demonstrations after confirmation. It does not switch the identity of any member workspace. See [Live Attack Laboratory](LIVE_ATTACK_LAB.md) for observations, controls, privacy boundaries and limitations.
+The hub uses the same navy/cyan theme and exposes dedicated live attack diagrams, role terminals and public proof equations. M2 runs isolated configurable threshold demonstrations after confirmation. Founder Setup restarts the five owners in a preserved fresh runtime. It does not switch the identity of any member workspace. See [Live Attacks](LIVE_ATTACK_LAB.md) for observations, controls, privacy boundaries and limitations.

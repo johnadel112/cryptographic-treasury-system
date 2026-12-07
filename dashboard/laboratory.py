@@ -134,6 +134,7 @@ def publish_progress(root, name, snapshot, method):
         raise ValueError("Invalid publishing member")
     fields = ("id", "kind", "state", "ballot_count", "contribution_count", "contributors", "total", "approved")
     public = {"member": name, "updated": datetime.now(timezone.utc).isoformat(), "login": method,
+              "generation": os.environ.get("TREASURY_LAB_GENERATION", "data"),
               "operations": [{k: op[k] for k in fields if k in op} for op in snapshot["operations"][-100:]]}
     folder = Path(root) / "public-progress"
     folder.mkdir(parents=True, exist_ok=True)
@@ -147,9 +148,17 @@ def publish_progress(root, name, snapshot, method):
 
 def progress_reports(root):
     reports = []
+    try:
+        generation = json.loads((Path(root) / "active-data.json").read_text("utf-8"))["data"]
+    except FileNotFoundError:
+        generation = "data"
+    except (OSError, ValueError, KeyError):
+        return []
     for name in ("M1", "M2", "M3", "M4", "M5"):
         try:
             value = json.loads((Path(root) / "public-progress" / (name + ".json")).read_text("utf-8"))
+            if value.get("generation", "data") != generation:
+                continue
             age = (datetime.now(timezone.utc) - datetime.fromisoformat(value["updated"])).total_seconds()
             reports.append(dict(value, stale=age > 20))
         except (OSError, ValueError, KeyError):

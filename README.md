@@ -8,23 +8,23 @@ From the downloaded workspace folder or this repository folder, run:
 .\start_demo.cmd
 ```
 
-Open the central dashboard at http://127.0.0.1:8500 and use its M1–M5 cards. Member workspaces run independently on ports 8501–8505 and connect to the same authenticated TCP server on port 5050. The older `python -m treasury.dashboard` command starts only one member (M1 by default); use the startup script for the full demonstration. Keep the launcher terminal open.
+Open the central dashboard at http://127.0.0.1:8500 and use its M1â€“M5 cards. Member workspaces run independently on ports 8501â€“8505 and connect to the same authenticated TCP server on port 5050. The older `python -m treasury.dashboard` command starts only one member (M1 by default); use the startup script for the full demonstration. Keep the launcher terminal open.
 
 For the shared vault and private vote walkthrough, see [the 15-minute demonstration guide](docs/MULTI_MEMBER_DEMO.md).
 
 ## Evaluation interface
 
-The Live Attack Laboratory has dedicated A1 handshake, A5 proof/contribution, A7 encrypted-ballot and A3 challenge-attempt views. Every observation comes from current CLI logs, public member responses or checked runner results. Missing observations remain unavailable. Role tabs support severity/text filters and raw downloads; the timeline can be filtered by event type. Pause **Refresh live observations** to inspect a stable screen.
+Open the hub at http://127.0.0.1:8500. **Home** gives the 15-minute route; every page shows the next action.
 
-In **Evaluation Controls**, choose `n` and `t` (1 <= t <= n <= 8), confirm fresh isolated setup, and run the threshold demonstration. The supervisor invokes the existing founder/server/member CLIs in a new runtime on 15050; it checks that fewer than t contributions stay collecting and that the recovered bytes match. The regular five-member treasury stays separate. These automated examiner runs do not create additional member browser workspaces.
+- **System:** Home, Founder Setup, Member Workspaces.
+- **Project Milestones:** M1 - Secure Channel and Login, M2 - Threshold Vault, M3 - Private Voting.
+- **Security Testing:** Live Attacks, Network Traffic, Evidence.
 
-For the 15-minute flow, see [the evaluation guide](docs/MULTI_MEMBER_DEMO.md). For observation contracts, limits and commands, see [the laboratory guide](docs/LIVE_ATTACK_LAB.md).
+**Founder Setup** runs the real identity and founder CLIs after confirmation, preserves the previous runtime, and restarts the five fixed-owner member processes against the new treasury. Reload existing member tabs afterward. The supervisor remembers the active runtime on restart. This control is fixed to the normal 3-of-5 treasury; an isolated configurable threshold form is available under M2.
 
-## Live laboratory and presenter mode
+**Live Attacks** has one primary Run Both and Compare action for A1, A5, A7 and A3. Actual weak/secure results appear first. Expected outcomes, diagrams, equations, role logs, source references and downloads are collapsed. Network Traffic retains real transport/replay comparisons and capture inspection. Current-session evidence is labeled separately from historical evidence.
 
-Run `start_demo.cmd` and open http://127.0.0.1:8500. The hub includes Overview, Member Workspaces, Guided Demonstration, Live Attack Laboratory, Recorded Evidence and Evaluation Controls. A1, A5, A7, A3, replay and transport demonstrations execute the existing real programs in fresh isolated runtimes on ports 15050/16000. Weak and secure comparisons have independent identities, measured results, live role logs, cancellation, evidence export and optional loopback captures.
-
-Guided Demonstration shows actual operation IDs and public progress published by independently authenticated member tabs. It never acts as a member or reads private owner files. The normal vault, voting state and five member workspaces remain separate. See [Live Attack Laboratory](docs/LIVE_ATTACK_LAB.md) for controls, the 15-minute presenter flow, original CLI commands, isolation, known limitations and formal assignment captures on 5050/6000.
+See [the evaluation guide](docs/MULTI_MEMBER_DEMO.md) and [the laboratory guide](docs/LIVE_ATTACK_LAB.md) for details. All original CLI commands below remain supported.
 
 German International University, ICS505 Cryptography. Deadline: 12 December 2026.
 GROUP: `16002216-16003727-16004417-16005162`.

@@ -125,7 +125,7 @@ def test_attack_views_render_unexecuted_and_failed_without_invented_results(tmp_
     state = dict(active=False, runs={}, message="Not executed")
     atomic_json(attack_root / "status.json", state)
     app = AppTest.from_file(str(BASE / "dashboard" / "hub.py"), default_timeout=30).run()
-    app.radio(key="hub_page").set_value("Live Attack Laboratory").run()
+    app.button(key="nav_Live Attacks").click().run()
     for scenario in ("A1", "A5", "A7", "A3"):
         app.selectbox(key="attack_scenario").set_value(scenario).run()
         assert not app.exception
@@ -135,6 +135,6 @@ def test_attack_views_render_unexecuted_and_failed_without_invented_results(tmp_
         app.run()
         assert not app.exception
         assert any("Unverified" in item.value for item in app.error)
-    app.radio(key="hub_page").set_value("Evaluation Controls").run()
+    app.button(key="nav_Founder Setup").click().run()
     assert not app.exception
-    assert next(b for b in app.button if b.label == "Create fresh setup and demonstrate threshold").disabled
+    assert next(b for b in app.button if b.label == "Initialize fresh treasury").disabled

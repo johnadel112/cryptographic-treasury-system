@@ -68,6 +68,7 @@ def test_seven_process_lab_and_hub_relaunch(tmp_path, monkeypatch):
         assert len({p.pid for p in lab.processes.values()}) == 7
         monkeypatch.setenv("TREASURY_LAB_ROOT", str(tmp_path))
         at = AppTest.from_file(str(BASE / "dashboard" / "hub.py"), default_timeout=30).run()
+        at.button(key="nav_Member Workspaces").click().run()
         assert not at.exception
         assert {h.value for h in at.subheader if h.value in MEMBERS} == set(MEMBERS)
         old = lab.processes["M4"]
