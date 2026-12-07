@@ -146,6 +146,12 @@ Each command creates a fresh secure connection and authenticates before the oper
 
 ### Vault
 
+After setup, each member checks its share against the founder's commitments (`g^s_i = h_i`). A mismatch sends a signed complaint to the server and the member refuses to take part:
+
+```sh
+python -m treasury.member --name M4 --data-dir runtime/live1 --command check-share
+```
+
 ```sh
 python -m treasury.member --name M1 --data-dir runtime/live1 --command open-vault
 ```

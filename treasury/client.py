@@ -93,14 +93,8 @@ class TreasuryMemberClient:
             self.seq = seq
         return result
 
-    def contribute(self, operation_id: str, *, cheat=False):
-        vault = self.info()["vault"]
-        status = self.request("status", {"operation": operation_id})
-        if not status["ok"]:
-            return status
-        operation = status["result"]
-        if operation["state"] != "collecting":
-            return {"ok": False, "error": "operation not collecting contributions"}
+    def _check_share(self, vault):
+        """Milestone 2 step 3: g^(s_i) must equal h_i; otherwise send a signed complaint."""
         try:
             record = load_member_share(self.root, self.name)
             share = hex_int(record["share"], limit=Q, nonzero=True)
@@ -110,9 +104,28 @@ class TreasuryMemberClient:
                 raise ValueError("share verification FAILED")
         except (ValueError, KeyError, OSError) as exc:
             self.request("share-complaint", {"reason": "local share invalid"})
-            self.log.warning("share verification FAILED; signed complaint sent; refusing contribution")
+            self.log.warning("share verification FAILED; signed complaint sent; refusing to take part")
             return {"ok": False, "error": str(exc)}
-        self.log.info("share verification OK member=%s hi=%s", self.name, format(trusted_verification_keys(vault)[i],"x")[:8])
+        self.log.info("share verification OK member=%s hi=%s", self.name, format(trusted_verification_keys(vault)[i], "x")[:8])
+        return {"ok": True, "share": share, "index": i}
+
+    def check_share(self):
+        """Setup-time check, independent of any vault opening."""
+        result = self._check_share(self.info()["vault"])
+        return {"ok": result["ok"], **({"error": result["error"]} if not result["ok"] else {"share_check": "OK"})}
+
+    def contribute(self, operation_id: str, *, cheat=False):
+        vault = self.info()["vault"]
+        status = self.request("status", {"operation": operation_id})
+        if not status["ok"]:
+            return status
+        operation = status["result"]
+        if operation["state"] != "collecting":
+            return {"ok": False, "error": "operation not collecting contributions"}
+        checked = self._check_share(vault)
+        if not checked["ok"]:
+            return checked
+        share, i = checked["share"], checked["index"]
         proof = make_decryption_share(share, i, group_int(operation["c1"]), verification_key=trusted_verification_keys(vault)[i])
         if cheat:
             if self.name != "M3":
