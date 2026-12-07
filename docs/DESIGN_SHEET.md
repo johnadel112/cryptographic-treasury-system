@@ -1,7 +1,7 @@
 # Cryptographic Treasury System - Combined Design Sheet
 GIU ICS505 | 27 November 2026 | Page 1: configuration and ownership
 
-GROUP: 16002216-16003727-16004417-16005162. Team: John, Essam, Divan, Yassin. Student IDs: 16002216, 16003727, 16004417, 16005162. INDIVIDUAL NAME-ID MAPPINGS UNCONFIRMED: team must complete before submission; order does not imply mapping.
+GROUP: 16002216-16003727-16004417-16005162. Team: John Adel (16004417), Yassin Ahmed (16002216), Divan Bishoy (16003727), Mohamed Essam (16005162).
 
 Shared parameters: RFC 3526 Group 14 prime p, q=(p-1)/2, g=4. Default (t,n)=(3,5), configurable per fresh setup. P-256 identities; SHA-256; canonical sorted compact JSON; H hashes [ICS505,GROUP,label,...] with integer arguments in lowercase hex. TCP 127.0.0.1:5050; controlled Mallory :6000. One treasury package, independent owner processes.
 
