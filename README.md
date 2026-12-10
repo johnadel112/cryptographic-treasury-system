@@ -260,6 +260,22 @@ python -m treasury.demo replay
 
 Weak flags are explicit local CLI options, logged and never accepted from remote application messages. Never use the demo modes with real secrets.
 
+## Certificate refusal demo
+
+```sh
+python -m treasury.demo certs
+```
+
+Starts a secure server on a fresh setup. Genuine M1 logs in first as the control (`certificate verification OK peer=M1`). Then Mallory (`python -m treasury.mallory --attack bad-cert --cert FILE`) presents three bad member certificates, built in a temporary directory from public files only; the founder's files are never touched. The server refuses each, and `server.log` names the reason:
+
+| Bad certificate | `server.log` line |
+|---|---|
+| M1's key signed by a fresh non-founder key | `certificate verification FAILED expected=M1 sig=...: certificate founder signature invalid` |
+| M1's certificate with another GROUP | `certificate verification FAILED expected=M1 sig=...: certificate GROUP mismatch` |
+| Founder-signed `server` certificate sent as a member (wrong name) | `certificate verification FAILED expected=member name=server sig=...: certificate identity is not a configured member` |
+
+The checks are in [certificates.py](treasury/certificates.py) (`check_certificate`: GROUP, then name, expiry, founder signature) and [channel.py](treasury/channel.py) (`server_handshake`: name must be a configured member). `mallory.log` shows `bad-cert server REFUSED connection` three times.
+
 ## Wireshark evidence
 
 Install Wireshark with loopback capture support. In PowerShell identify the current interface (10 was Npcap Loopback here):
