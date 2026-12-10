@@ -18,9 +18,9 @@ DEFAULT_T = 3
 DEFAULT_N = 5
 MEMBER_NAMES = tuple(f"M{i}" for i in range(1, DEFAULT_N + 1))
 
+# Only weaknesses that are implemented; add a name here when its flag is wired.
 WEAKNESS_NAMES = {
-    "unsigned-handshake", "fixed-nonce", "short-challenge", "no-nonce",
-    "no-proof", "no-share-check", "unsigned-ballots",
+    "unsigned-handshake", "short-challenge", "no-proof", "unsigned-ballots",
     "no-encryption",
 }
 
