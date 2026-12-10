@@ -8,7 +8,7 @@ From the downloaded workspace folder or this repository folder, run:
 .\start_demo.cmd
 ```
 
-Open the central dashboard at http://127.0.0.1:8500 and use its M1â€“M5 cards. Member workspaces run independently on ports 8501â€“8505 and connect to the same authenticated TCP server on port 5050. The older `python -m treasury.dashboard` command starts only one member (M1 by default); use the startup script for the full demonstration. Keep the launcher terminal open.
+Open the central dashboard at http://127.0.0.1:8500 and use its M1–M5 cards. Member workspaces run independently on ports 8501–8505 and connect to the same authenticated TCP server on port 5050. The older `python -m treasury.dashboard` command starts only one member (M1 by default); use the startup script for the full demonstration. Keep the launcher terminal open.
 
 For the shared vault and private vote walkthrough, see [the 15-minute demonstration guide](docs/MULTI_MEMBER_DEMO.md).
 
@@ -29,7 +29,7 @@ See [the evaluation guide](docs/MULTI_MEMBER_DEMO.md) and [the laboratory guide]
 German International University, ICS505 Cryptography. Deadline: 12 December 2026.
 GROUP: `16002216-16003727-16004417-16005162`.
 
-John: identities, certificates, secure channel, integration. Essam: Schnorr login and signed requests. Divan: Shamir/Feldman and threshold vault. Yassin: homomorphic voting. Original commits remain in Git history. Name-to-student-ID mapping still needs team confirmation.
+Yassin Ahmed (16002216): homomorphic voting. Divan Bishoy (16003727): Shamir/Feldman and threshold vault. John Adel (16004417): identities, certificates, secure channel, integration. Mohamed Essam (16005162): Schnorr login and signed requests. Original commits remain in Git history.
 
 The three milestones run in one Python `treasury` package using independent owner processes and framed TCP on localhost. Secure mode is the default. The central Streamlit hub and owner-local dashboards are included; the underlying roles still use secure TCP.
 
@@ -132,7 +132,7 @@ python -m treasury.founder --n 5 --t 3 --data-dir runtime/live1
 python -m treasury.server --data-dir runtime/live1
 ```
 
-The last command stays running in its terminal. Activate the same virtual environment in additional member terminals. Founder optionally accepts `--vault-file PATH`. Existing setup files cause refusal before replacement. A new directory is the safe fresh-start mechanism.
+The last command stays running in its terminal. Activate the same virtual environment in additional member terminals. Founder optionally accepts `--vault-file PATH` and `--expires YYYY-MM-DD` (certificate expiry, default `2026-12-31`; a past or malformed date is refused), for example `python -m treasury.founder --n 5 --t 3 --data-dir runtime/live1 --expires 2027-06-30`; `founder.log` then shows `issued certificate name=M1 ... expires=2027-06-30 sig=...`. Existing setup files cause refusal before replacement. A new directory is the safe fresh-start mechanism.
 
 ```sh
 python -m treasury.member --name M1 --data-dir runtime/live1 --login interactive
@@ -222,7 +222,9 @@ Each attack follows the same steps: **1** say Mallory's goal and the weakness, *
    python -m treasury.member --name M4 --data-dir runtime/live1 --command contribute --operation OPERATION_ID --output runtime/recovered.txt
    ```
 
-### Bonus attack (present ONE: A7 or A3)
+### Bonus attack: A7, changed ballot
+
+Our one bonus attack is A7, as in [the design sheet](docs/DESIGN_SHEET.md). A3 below is kept as extra evidence, not as the bonus.
 
 **A7, changed ballot.** Goal: change M1's "no" ballot into "yes". Weakness: ballots are not signed (`--weak unsigned-ballots`). Both runs keep the unsigned handshake so that Mallory can reach the ballot; only the ballot signature changes.
 ```sh
@@ -233,7 +235,7 @@ python -m treasury.member --name M1 --data-dir runtime/live1 --weak unsigned-han
 ```
 Then M2–M5 ballot directly (votes 1, 0, 1, 0, same `--weak` flags) and M1, M3, M5 contribute. Damage: the total is 3 instead of 2. Secure run: restart the server with only `--weak unsigned-handshake` (and drop `unsigned-ballots` from the members); M1's changed ballot is rejected with `ballot signature/encoding verification FAILED` ([application.py:206](treasury/application.py#L206)), M1 re-sends directly, and the total is 2.
 
-**A3, short challenge.** Goal: log in as M3 without M3's secret. Weakness: a 4-bit login challenge (`--weak short-challenge`).
+**A3, short challenge (extra, not the bonus).** Goal: log in as M3 without M3's secret. Weakness: a 4-bit login challenge (`--weak short-challenge`).
 ```sh
 python -m treasury.server --data-dir runtime/live1 --weak short-challenge
 python -m treasury.member --name M3 --data-dir runtime/live1 --command a3 --attempts 256
@@ -287,4 +289,4 @@ Signatures prove ballot origin, not that its plaintext is 0 or 1. A malicious me
 
 See [live guide](docs/LIVE_EVALUATION_GUIDE.md), [technical guide](docs/TECHNICAL_GUIDE.md), [integration API](docs/INTEGRATION.md), [four-page design sheet](docs/DESIGN_SHEET.pdf) and [final report](docs/FINAL_IMPLEMENTATION_REPORT.md).
 
-The team must confirm name-ID mapping, make the repository private and invite the specified TA with explicit authorization, record each attack in at most three minutes, and rehearse the 15-minute evaluation. These administrative/manual tasks are not implied complete by passing tests. The integration PR remains unmerged pending approval. Dashboard work is on `feature/john-streamlit-dashboard` and uses owner-side clients without bypassing authentication.
+The team must make the repository private and invite the specified TA with explicit authorization, record each attack in at most three minutes, and rehearse the 15-minute evaluation. These administrative/manual tasks are not implied complete by passing tests. Dashboard work is on `feature/john-streamlit-dashboard` and uses owner-side clients without bypassing authentication.

@@ -1,5 +1,6 @@
 """Create the founder identity and issue certificates for published program keys."""
 import argparse
+from datetime import date
 from pathlib import Path
 
 from .certificates import create_certificate
@@ -11,14 +12,27 @@ from .logging_utils import get_logger
 from .vault import vault_setup, VAULT_DEFAULT_CONTENT
 
 
-def issue_certificates(root: Path, n: int, t: int, log) -> None:
+def expiry_date(value: str) -> str:
+    """argparse type: a real YYYY-MM-DD date that is not already past."""
+    try:
+        parsed = date.fromisoformat(value)
+    except ValueError:
+        parsed = None
+    if parsed is None or parsed.isoformat() != value:
+        raise argparse.ArgumentTypeError("expiry must be YYYY-MM-DD")
+    if parsed < date.today():
+        raise argparse.ArgumentTypeError("expiry is already past")
+    return value
+
+
+def issue_certificates(root: Path, n: int, t: int, log, expires: str = CERTIFICATE_EXPIRY) -> None:
     if not 1 <= t <= n:
         raise ValueError("require 1 <= t <= n")
     key = initialize_identity("founder", root)
     names = ("server", *member_names(n))
     # Preflight all public inputs before writing any certificate.
     certs = {name: create_certificate(key, name,
-             (root / "public" / (name + ".pub")).read_text("ascii"), CERTIFICATE_EXPIRY)
+             (root / "public" / (name + ".pub")).read_text("ascii"), expires)
              for name in names}
     destinations = [root / "public" / (name + ".cert.json") for name in names]
     destinations.append(root / "public" / "setup.json")
@@ -27,7 +41,7 @@ def issue_certificates(root: Path, n: int, t: int, log) -> None:
     for name, cert in certs.items():
         write_new(root / "public" / (name + ".cert.json"), canonical_json(cert.to_dict()))
         log.info("issued certificate name=%s group=%s expires=%s sig=%s", name, GROUP,
-                 CERTIFICATE_EXPIRY, cert.sig[:8])
+                 expires, cert.sig[:8])
     write_new(root / "public" / "setup.json", canonical_json({"group": GROUP, "n": n, "t": t}))
     log.info("certificate setup complete n=%d t=%d", n, t)
     # Vault setup (shares, commitments, encrypted file) is done by vault_setup() in vault.py.
@@ -38,6 +52,8 @@ def main() -> None:
     parser.add_argument("--t", type=int, default=DEFAULT_T)
     parser.add_argument("--n", type=int, default=DEFAULT_N)
     parser.add_argument("--data-dir", type=Path, default=DATA_DIR)
+    parser.add_argument("--expires", type=expiry_date, default=CERTIFICATE_EXPIRY,
+                        help=f"certificate expiry YYYY-MM-DD (default {CERTIFICATE_EXPIRY})")
     parser.add_argument("--vault-file", type=Path, help="file to encrypt; defaults to the course demonstration text")
     args = parser.parse_args()
     validate_group()
@@ -52,7 +68,7 @@ def main() -> None:
             raise ValueError("existing setup files; use a fresh --data-dir")
         content = args.vault_file.read_bytes() if args.vault_file else VAULT_DEFAULT_CONTENT
         try:
-            issue_certificates(args.data_dir, args.n, args.t, log)
+            issue_certificates(args.data_dir, args.n, args.t, log, args.expires)
             vault_setup(args.data_dir, args.t, args.n, content, log)
         except Exception:
             for path in outputs:
