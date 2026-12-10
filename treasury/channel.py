@@ -188,11 +188,16 @@ def _mode(sock, weak, log):
         log.warning("EDUCATIONAL WEAK MODE: %s", weak)
 
 
+def _sig8(cert) -> str:
+    sig = cert.get("sig") if isinstance(cert, dict) else None
+    return sig[:8] if isinstance(sig, str) else "none"
+
+
 def _check_peer(cert, identity, expected, log):
     try:
         key = check_certificate(cert, identity.founder_public_key, expected)
     except CertificateError as exc:
-        log.error("certificate verification FAILED expected=%s: %s", expected, exc)
+        log.error("certificate verification FAILED expected=%s sig=%s: %s", expected, _sig8(cert), exc)
         raise
     log.info("certificate verification OK peer=%s group=%s sig=%s", expected, GROUP, cert["sig"][:8])
     return key
@@ -243,6 +248,8 @@ def server_handshake(sock, identity: Identity, allowed_members, log, *, weak=Non
         cert = hello["cert"]
         name = cert.get("name") if isinstance(cert, dict) else None
         if not isinstance(name, str) or name not in allowed_members:
+            log.error("certificate verification FAILED expected=member name=%s sig=%s: "
+                      "certificate identity is not a configured member", name, _sig8(cert))
             raise ProtocolError("certificate identity is not a configured member")
         member_key = _check_peer(cert, identity, name, log)
         X = hello["X"]

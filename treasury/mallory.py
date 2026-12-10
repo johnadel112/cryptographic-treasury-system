@@ -1,8 +1,11 @@
 """Assignment-only loopback A1 and encrypted-frame replay/tamper evidence harness.
 
-Reads no identity files. Certificates are forwarded from the real peers.
+Reads no identity files. Certificates are forwarded from the real peers; the
+bad-cert mode reads only the one public certificate file named on its command line.
 """
 import argparse
+import json
+from pathlib import Path
 import select
 import socket
 
@@ -51,6 +54,23 @@ def a1_handshake(member, server, log):
         name, replaced_X, original_Y)
     log.warning("A1 two independent channels established; confidentiality lost group=%s", GROUP)
     return SecureChannel(down_s2m, down_m2s), SecureChannel(up_m2s, up_s2m)
+
+
+def present_bad_certificate(cert_path, server_port, log) -> bool:
+    """Send a member hello carrying one public certificate file; True if refused."""
+    cert = json.loads(Path(cert_path).read_text("utf-8"))
+    if not isinstance(cert, dict):
+        raise ValueError("certificate file must hold a JSON object")
+    _, public = generate_p256_keypair()  # fresh ephemeral; Mallory owns no member key
+    X = point_hex(public)
+    with socket.create_connection((HOST, server_port), timeout=SOCKET_TIMEOUT_SECONDS) as server:
+        send_json(server, {"cert": cert, "X": X})
+        log.warning("bad-cert sent name=%s group=%s sig=%s X=%s", cert.get("name"),
+                    cert.get("group"), str(cert.get("sig"))[:8], X[:8])
+        reply = recv_json(server)
+    refused = reply is None
+    log.info("bad-cert server %s connection", "REFUSED" if refused else "ACCEPTED")
+    return refused
 
 
 def proxy_connection(member, server, attack, log, *, tamper_request=False):
@@ -119,7 +139,8 @@ def proxy_connection(member, server, attack, log, *, tamper_request=False):
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Local treasury attack demonstration")
-    parser.add_argument("--attack", required=True, choices=["A1", "A7", "replay-frame", "tamper-frame"])
+    parser.add_argument("--attack", required=True, choices=["A1", "A7", "replay-frame", "tamper-frame", "bad-cert"])
+    parser.add_argument("--cert", type=Path, help="bad-cert: public certificate JSON to present to the server")
     parser.add_argument("--weak", choices=["unsigned-handshake"],
                         help="labels the weak A1 run; peers must also enable this flag")
     parser.add_argument("--tamper-request", action="store_true", help="A1: change one signed spending request")
@@ -130,8 +151,14 @@ def main() -> None:
         parser.error("ports must be in 1..65535")
     if args.weak and args.attack not in ("A1", "A7"):
         parser.error("--weak unsigned-handshake is for A1 only")
+    if (args.attack == "bad-cert") != (args.cert is not None):
+        parser.error("--cert is required with, and only with, --attack bad-cert")
     log = get_logger("mallory")
     try:
+        if args.attack == "bad-cert":
+            refused = present_bad_certificate(args.cert, args.server_port, log)
+            print(json.dumps({"attack": "bad-cert", "refused": refused}))
+            return
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
             listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             listener.bind((HOST, args.port))

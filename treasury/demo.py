@@ -10,7 +10,12 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import tempfile
 import time
+
+from .certificates import create_certificate
+from .encoding import canonical_json
+from .identity import generate_private_key
 
 
 class Demo:
@@ -196,6 +201,46 @@ class Demo:
         if "nonce validation FAILED" not in (self.logs/"server.log").read_text("utf-8"):raise RuntimeError("replay not rejected")
         return {"scenario":"replay","result":"nonce replay rejected"}
 
+    def certs(self):
+        """Server refuses three bad member certificates; genuine M1 is the control.
+
+        Bad certificates use only public files plus a fresh non-founder key held in
+        memory, and are written to a temporary directory, never to the setup data.
+        """
+        self.server()
+        self.member()
+        server_log = self.logs/"server.log"
+        if "certificate verification OK peer=M1" not in server_log.read_text("utf-8"):
+            raise RuntimeError("control: genuine M1 certificate was not accepted")
+        public = self.data/"public"
+        genuine = json.loads((public/"M1.cert.json").read_text("utf-8"))
+        rogue = generate_private_key()  # not the founder; exists only in this process
+        cases = {
+            "non-founder-signer": (create_certificate(rogue, "M1", genuine["public_key"], genuine["expires"]).to_dict(),
+                                   "certificate founder signature invalid"),
+            "other-group": (dict(genuine, group="16000001-16000002-16000003-16000004"),
+                            "certificate GROUP mismatch"),
+            "wrong-name": (json.loads((public/"server.cert.json").read_text("utf-8")),
+                           "certificate identity is not a configured member"),
+        }
+        outcomes = {"scenario": "certs", "control": "genuine M1 accepted"}
+        with tempfile.TemporaryDirectory(prefix="treasury-bad-certs-") as temp:
+            for case, (cert, reason) in cases.items():
+                path = Path(temp)/f"{case}.cert.json"
+                path.write_bytes(canonical_json(cert))
+                before = server_log.stat().st_size
+                self.run("mallory", "--attack", "bad-cert", "--cert", str(path),
+                         "--server-port", str(self.server_port))
+                with server_log.open("r", encoding="utf-8") as stream:
+                    stream.seek(before)
+                    new = stream.read()
+                if not any("certificate verification FAILED" in line and reason in line
+                           for line in new.splitlines()):
+                    raise RuntimeError(f"{case}: server did not log {reason!r}")
+                outcomes[case] = reason
+        self.stop()
+        return outcomes
+
     @staticmethod
     def phases(mode):
         if mode not in ("weak", "secure", "both"):
@@ -215,7 +260,7 @@ class Demo:
 
 def main():
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("scenario",choices=["secure","plain","vault","vote","A1","A5","A7","A3","replay"])
+    parser.add_argument("scenario",choices=["secure","plain","vault","vote","A1","A5","A7","A3","replay","certs"])
     parser.add_argument("--run-dir",type=Path)
     parser.add_argument("--n",type=int,default=5)
     parser.add_argument("--t",type=int,default=3)
